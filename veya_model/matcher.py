@@ -15,13 +15,15 @@ It mirrors, file by file, Veya's Kotlin at the commit pinned in `veya.toml`:
   the result is ambiguous. Confidences are 32-bit floats, as in Kotlin.
 
 Phrases are only half of Veya's decision: some handlers also check the slot values (is it arithmetic,
-a date, a phone number?). `resolve(..., veto=...)` emulates such checks.
+a date, a phone number?). `HANDLER_CHECKS` lists them; the cheap, exact ones are mirrored here, the
+rest are documented in `docs/matcher.md` and can be emulated with `resolve(..., veto=...)`.
 """
 
 from __future__ import annotations
 
 import re
 import struct
+import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -97,6 +99,7 @@ SETTINGS_PAGES = (
 RUNTIME_LISTS = ("types", "flags")  # words connected apps declare, used by context.vocabulary
 _PAGE_WORDS = "settings.page."
 _MESSAGE_WORDS = "vocabulary.message"
+_VOCABULARY = "context.vocabulary"
 _MESSAGES = "context.vocabulary.messages"
 
 # The platform adds English day and month names to these lists (java.time, Locale.ENGLISH).
@@ -395,6 +398,118 @@ class Resolution:
 NO_MATCH = Resolution("none")
 
 
+# ---------------------------------------------------------------------------------------------
+# Handler-level checks
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class HandlerCheck:
+    intent: str
+    rule: str
+    mirrored: str  # "yes": exactly here; "partial": a cheap part here; "no": not here
+    source: str
+
+
+HANDLER_CHECKS = (
+    HandlerCheck(
+        "math.calculate",
+        "text and subject must look like arithmetic (a digit, an operator symbol or word), the subject "
+        "must evaluate, and a bare number needs an asking phrase (confidence >= 0.9)",
+        "partial",
+        "CalculateHandler.kt, Arithmetic.kt (mightBe is mirrored; evaluation is not)",
+    ),
+    HandlerCheck(
+        "math.convert",
+        "source and target must be units of the same kind with a number",
+        "no",
+        "ConvertHandler.kt, Units.kt",
+    ),
+    HandlerCheck("date.until", "subject must parse as a date", "no", "DateMathHandler.kt, Dates.kt"),
+    HandlerCheck("date.which", "subject must parse as a date", "no", "DateMathHandler.kt, Dates.kt"),
+    HandlerCheck(
+        "calendar.day", "subject, when present, must parse as a day", "no", "CalendarHandler.kt, Dates.kt"
+    ),
+    HandlerCheck(
+        "command.call.contact",
+        "subject must be a name: it may not start with a digit or +",
+        "yes",
+        "ContactCommands.kt",
+    ),
+    HandlerCheck(
+        "command.text.contact",
+        "subject must be a name: it may not start with a digit or +",
+        "yes",
+        "ContactCommands.kt",
+    ),
+    HandlerCheck(
+        "command.event",
+        "subject, when present, must split into a title and a time",
+        "no",
+        "EventCommand.kt understands()",
+    ),
+    HandlerCheck(
+        "context.vocabulary",
+        "needs a type, flag or subject; the first matching phrase wins; the messages phrases join only "
+        "when a type is a message word, and match as context.vocabulary",
+        "yes",
+        "VocabularyHandler.kt",
+    ),
+)
+
+_ARITHMETIC_SYMBOLS = "+-*/×÷^%()−"
+_ARITHMETIC_WORDS = (
+    "math.plus",
+    "math.minus",
+    "math.times",
+    "math.divide",
+    "math.power",
+    "math.percent",
+    "math.of",
+    "math.root",
+    "math.squared",
+    "math.cubed",
+)
+
+
+def _is_digit(char: str) -> bool:
+    return unicodedata.category(char) == "Nd"
+
+
+def _is_letter(char: str) -> bool:
+    return unicodedata.category(char).startswith("L")
+
+
+class _Arithmetic:
+    """`Arithmetic.mightBe`: false when text surely isn't arithmetic."""
+
+    def __init__(self, lexicon: Lexicon):
+        self.words = [
+            w.lower()
+            for name in _ARITHMETIC_WORDS
+            for w in _table(lexicon, name, optional=True)
+            if _utf16_length(w) >= 3
+        ]
+
+    def might_be(self, text: str) -> bool:
+        if any(_is_digit(c) or c in _ARITHMETIC_SYMBOLS for c in text):
+            return True
+        lower = text.lower()
+        return any(self._contains_word(lower, w) for w in self.words)
+
+    @staticmethod
+    def _contains_word(text: str, word: str) -> bool:
+        start = text.find(word)
+        while start >= 0:
+            end = start + len(word)
+            if (start == 0 or not _is_letter(text[start - 1])) and (
+                end == len(text) or not _is_letter(text[end])
+            ):
+                return True
+            start = text.find(word, start + 1)
+        return False
+
+
 def _table(lexicon: Lexicon, name: str, optional: bool = False) -> list[str]:
     """The words of list [name]: Veya keeps `[words]`, `[values]` and platform names in one table."""
     found = name in lexicon.words or name in lexicon.values or name in _PLATFORM_LISTS
@@ -420,6 +535,7 @@ class Matcher:
     Intents that use a runtime list that is not supplied are skipped, as in Veya, and recorded in
     [skipped]. [intents] limits and orders the intents (default: all, in Veya's order, without
     helpers). [fillers] False normalises without fillers or wake words, like a bare `IntentEngine`.
+    [checks] False turns off the mirrored handler checks.
     """
 
     def __init__(
@@ -429,6 +545,7 @@ class Matcher:
         lists: Mapping[str, Collection[str]] | None = None,
         intents: Collection[str] | None = None,
         fillers: bool = True,
+        checks: bool = True,
     ):
         self.lexicon = lexicon
         self.lists: dict[str, list[str]] = {k: list(v) for k, v in (lists or {}).items()}
@@ -436,6 +553,8 @@ class Matcher:
             pages = [_table(lexicon, _PAGE_WORDS + p, optional=True) for p in SETTINGS_PAGES]
             self.lists[PAGES] = list(dict.fromkeys(w for page in pages for w in page))
         self.normalize = Normalizer.of(lexicon) if fillers else NO_FILLERS
+        self.checks = checks
+        self._arithmetic = _Arithmetic(lexicon)
         self.skipped: dict[str, str] = {}
         self.phrases: dict[str, list[Phrase]] = {}
         for intent in self._ordered(intents):
@@ -497,9 +616,10 @@ class Matcher:
     def match(self, text: str, intent: str, *, normalized: bool = False) -> Match | None:
         """The best phrase match of [intent] for [text], before any handler check."""
         norm = text if normalized else self.normalize(text)
+        first = intent in (_VOCABULARY, _MESSAGES)  # VocabularyHandler takes the first phrase
         best: Match | None = None
         for phrase in self.phrases[intent]:
-            if best is not None and best.confidence >= phrase.confidence:
+            if not first and best is not None and best.confidence >= phrase.confidence:
                 continue
             if not phrase.may_match(norm):
                 continue
@@ -515,7 +635,11 @@ class Matcher:
                 start = found.start(name) + len(value) - len(value.lstrip())
                 slots[name] = value.strip()
                 spans[name] = (start, start + len(value.strip()))
+            if first and self.checks and not any(k in slots for k in ("type", "flag", "subject")):
+                continue
             best = Match(intent, phrase.confidence, phrase.index, norm, slots, spans)
+            if first:
+                break
         return best
 
     def candidates(self, text: str, *, normalized: bool = False) -> list[Match]:
@@ -524,6 +648,21 @@ class Matcher:
         if not norm:
             return []
         return [m for intent in self.phrases if (m := self.match(norm, intent, normalized=True))]
+
+    def accepted(self, match: Match) -> bool:
+        """Whether the mirrored handler checks keep [match]."""
+        subject = match.slots.get("subject")
+        if match.intent in ("command.call.contact", "command.text.contact"):
+            return subject is not None and not (_is_digit(subject[0]) or subject[0] == "+")
+        if match.intent == "math.calculate":
+            return (
+                subject is not None
+                and self._arithmetic.might_be(match.text)
+                and self._arithmetic.might_be(subject)
+            )
+        if match.intent in (_VOCABULARY, _MESSAGES):
+            return any(k in match.slots for k in ("type", "flag", "subject"))
+        return True
 
     # IntentEngine.resolve
     def resolve(
@@ -542,6 +681,10 @@ class Matcher:
             vetoed = set(veto)
             veto = lambda m: m.intent in vetoed  # noqa: E731
         found = self.candidates(text, normalized=normalized)
+        if self.checks:
+            found = [m for m in found if self.accepted(m)]
+            if any(m.intent == _VOCABULARY for m in found):
+                found = [m for m in found if m.intent != _MESSAGES]  # one handler, first phrase wins
         if veto is not None:
             found = [m for m in found if not veto(m)]
         threshold = f32(ACCEPT_THRESHOLD)
