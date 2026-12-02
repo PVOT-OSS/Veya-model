@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# The Veya commit whose lexicon defines our intents and slots. Bump deliberately, with a data card note.
+
+[veya]
+repository = "https://github.com/PVOT-OSS/Veya"
+local_checkout = "../Veya"
+commit = "4a4c6479692095f7b740e1ad07caf4f03639e638"
+lexicon_dir = "understanding/src/main/resources/org/prauga/assistant/understanding/lexicon"
