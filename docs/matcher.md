@@ -40,7 +40,7 @@ answer. `HANDLER_CHECKS` in the module lists them:
 | Intent | Veya declines when | Mirrored here |
 | --- | --- | --- |
 | `math.calculate` | the text or subject has no digit, operator symbol or operator word; the subject does not evaluate; or it is a bare number from the 0.7 catch-all phrase | the first part (`Arithmetic.mightBe`), not evaluation |
-| `math.convert` | source and target are not convertible units | no |
+| `math.convert` | the source is not an amount and a unit (or a unit), or the target not a unit of the same kind | yes (`units.py`) |
 | `date.until`, `date.which` | the subject is not a date | no |
 | `calendar.day` | a subject is present and is not a day | no |
 | `command.call.contact`, `command.text.contact` | the subject starts with a digit or `+` | yes |

@@ -34,7 +34,6 @@ CONTEXT = dict(
     },
 )
 CALC = "math.calculate"  # Arithmetic.evaluate fails or the bare value is not asked for
-UNITS = "math.convert"  # "<source> to/in <target>" without units: Units.convert fails
 
 
 @dataclass(frozen=True)
@@ -82,7 +81,7 @@ ROWS = {
             Row("Convert 212 F to Celsius", "math.convert", "D convertsUnits"),
             Row("how many cups in a liter?", "math.convert", "D convertsUnits"),
             Row("what's 100 km/h in mph", "math.convert", "D convertsUnits", veto=(CALC,)),
-            Row("open maps in organic maps", "app.open", "D convertsUnits", veto=(UNITS,)),
+            Row("open maps in organic maps", "app.open", "D convertsUnits"),
             Row("how many days until christmas", "date.until", "D routesDateQuestions"),
             Row("How long until the 25th of December?", "date.until", "D routesDateQuestions"),
             Row("what date is 3 weeks from now", "date.which", "D routesDateQuestions"),
@@ -119,7 +118,7 @@ ROWS = {
             Row("set an alarm for 7am", "command.alarm", "C understandsEachCommand"),
             Row("wake me up at 6:30", "command.alarm", "C understandsEachCommand"),
             Row("show my alarms", "command.alarms", "C understandsEachCommand"),
-            Row("directions to the eiffel tower", "command.map", "C understandsEachCommand", veto=(UNITS,)),
+            Row("directions to the eiffel tower", "command.map", "C understandsEachCommand"),
             Row("find coffee near me", "command.map", "C understandsEachCommand"),
             Row("search the web for kotlin flows", "command.web", "C understandsEachCommand"),
             Row("play lo-fi beats", "command.play", "C understandsEachCommand"),
@@ -139,7 +138,7 @@ ROWS = {
             Row("set a timer for 5 minutes", "command.timer", "C everyDocumentedExampleIsUnderstood"),
             Row("wake me up at 7", "command.alarm", "C everyDocumentedExampleIsUnderstood"),
             Row("show my alarms", "command.alarms", "C everyDocumentedExampleIsUnderstood"),
-            Row("navigate to the station", "command.map", "C everyDocumentedExampleIsUnderstood", veto=(UNITS,)),
+            Row("navigate to the station", "command.map", "C everyDocumentedExampleIsUnderstood"),
             Row("search the web for pasta recipes", "command.web", "C everyDocumentedExampleIsUnderstood"),
             Row("open example.org", "command.link", "C everyDocumentedExampleIsUnderstood"),
             Row("play some jazz", "command.play", "C everyDocumentedExampleIsUnderstood"),
@@ -169,7 +168,6 @@ ROWS = {
                 "Directions to the Eiffel Tower in Organic Maps",
                 "command.map",
                 "C aNamedAppGetsTheWorkAndKeepsTheUsersCapitals",
-                veto=(UNITS,),
             ),
             Row("add Dinner with Sam tomorrow at 8pm", "command.event", "C wordsThatAreNotAnAppStayInTheSubject"),
             Row(
@@ -199,7 +197,7 @@ ROWS = {
             Row("message Sam Lee I'm outside", "command.text.contact", "C callsAndTextsPeopleByName"),
             Row("call alex", "command.call.contact", "C saysWhenANameIsMissingOrUnclear"),
             Row("call bob", "command.call.contact", "C saysWhenANameIsMissingOrUnclear"),
-            Row("directions to the station", "command.map", "C thePreferredAppWinsOverTheDefaultButNotOverANamedOne", veto=(UNITS,)),
+            Row("directions to the station", "command.map", "C thePreferredAppWinsOverTheDefaultButNotOverANamedOne"),
         ],
     ),
     "X": (

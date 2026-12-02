@@ -21,6 +21,7 @@ rest are documented in `docs/matcher.md` and can be emulated with `resolve(..., 
 
 from __future__ import annotations
 
+import functools
 import re
 import struct
 import unicodedata
@@ -30,6 +31,7 @@ from pathlib import Path
 
 from veya_model import javaregex
 from veya_model.lexicon import Lexicon, load
+from veya_model.units import Units
 
 ANY = ".+?"
 NEVER = "(?!)"
@@ -421,9 +423,9 @@ HANDLER_CHECKS = (
     ),
     HandlerCheck(
         "math.convert",
-        "source and target must be units of the same kind with a number",
-        "no",
-        "ConvertHandler.kt, Units.kt",
+        "source must be an amount and a unit (or a unit), target a unit of the same kind",
+        "yes",
+        "ConvertHandler.kt, Units.kt (mirrored in units.py)",
     ),
     HandlerCheck("date.until", "subject must parse as a date", "no", "DateMathHandler.kt, Dates.kt"),
     HandlerCheck("date.which", "subject must parse as a date", "no", "DateMathHandler.kt, Dates.kt"),
@@ -578,6 +580,10 @@ class Matcher:
         rank = {intent: index for index, intent in enumerate(VEYA_ORDER)}
         return sorted(known, key=lambda i: (rank.get(i, len(rank)), i))
 
+    @functools.cached_property
+    def _units(self) -> Units:
+        return Units(self.lexicon)
+
     @property
     def intents(self) -> list[str]:
         return list(self.phrases)
@@ -654,6 +660,9 @@ class Matcher:
         subject = match.slots.get("subject")
         if match.intent in ("command.call.contact", "command.text.contact"):
             return subject is not None and not (_is_digit(subject[0]) or subject[0] == "+")
+        if match.intent == "math.convert":
+            source, target = match.slots.get("source"), match.slots.get("target")
+            return source is not None and target is not None and self._units.convertible(source, target)
         if match.intent == "math.calculate":
             return (
                 subject is not None
