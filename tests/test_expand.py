@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+import random
+import unittest
+
+from veya_model.expand import NOT_GENERATED, Expander, SlotValues, expander
+from veya_model.lexicon import parse
+from veya_model.matcher import Matcher
+
+PER_PHRASE = 5
+
+
+class ExpandTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.gen = expander(seed=7)
+        cls.sentences = list(cls.gen.intents(PER_PHRASE))
+
+    def test_the_same_seed_gives_the_same_sentences(self):
+        again = [s.to_json() for s in expander(seed=7).intents(PER_PHRASE)]
+        self.assertEqual([s.to_json() for s in self.sentences], again)
+        other = [s.to_json() for s in expander(seed=8).intents(PER_PHRASE)]
+        self.assertNotEqual(again, other)
+
+    def test_labels_round_trip_through_the_matcher(self):
+        for sentence in self.sentences:
+            found = self.gen.matcher.resolve(sentence.text)
+            self.assertEqual(sentence.intent, found.intent, sentence.text)
+            self.assertEqual({n: v for n, _, _, v in sentence.slots}, dict(found.match.slots), sentence.text)
+
+    def test_spans_point_at_the_slot_values(self):
+        with_slots = [s for s in self.sentences if s.slots]
+        self.assertGreater(len(with_slots), 100)
+        for sentence in with_slots:
+            for record in sentence.to_json()["slots"]:
+                self.assertEqual(record["value"], sentence.text[record["start"] : record["end"]], sentence.text)
+
+    def test_every_intent_yields_sentences(self):
+        lexicon = self.gen.matcher.lexicon
+        expected = set(lexicon.intents) - set(NOT_GENERATED)
+        self.assertEqual(expected, {s.intent for s in self.sentences})
+        self.assertEqual({"command.app"}, set(NOT_GENERATED))
+
+    def test_records_have_the_documented_shape(self):
+        record = next(s for s in self.sentences if s.slots).to_json()
+        self.assertEqual({"text", "intent", "slots"}, set(record))
+        self.assertEqual({"name", "start", "end", "value"}, set(record["slots"][0]))
+
+    def test_drops_are_counted_not_kept(self):
+        report = self.gen.report
+        self.assertEqual(len(self.sentences), sum(report.kept.values()))
+        self.assertGreater(sum(report.dropped.values()), 0)
+
+    def test_an_empty_list_cannot_produce_text(self):
+        m = Matcher(parse("[intent x]\n0.9 show {type=<types>}"), lists={"types": []}, fillers=False)
+        gen = Expander(m)
+        self.assertEqual([], list(gen.intent("x", 3)))
+        self.assertEqual({("x", "impossible"): 9}, dict(gen.report.dropped))
+
+    def test_slot_values_are_pluggable(self):
+        class Names(SlotValues):
+            def bundle(self, intent, rng: random.Random):
+                return {"who": ["ada", "grace"]}
+
+        m = Matcher(parse("[intent call]\n0.9 call {who}( now)?"), fillers=False)
+        texts = {s.text for s in Expander(m, Names(), seed=1).intent("call", 10)}
+        self.assertLessEqual(texts, {"call ada", "call grace", "call ada now", "call grace now"})
+        self.assertEqual(4, len(texts))
+
+    def test_constrained_slots_walk_their_own_regex(self):
+        m = Matcher(parse("[intent dial]\n0.9 dial {number=\\d{3} \\d{4}}"), fillers=False)
+        for sentence in Expander(m, seed=2).intent("dial", 5):
+            self.assertRegex(sentence.text, r"^dial \d{3} \d{4}$")
+
+
+if __name__ == "__main__":
+    unittest.main()
