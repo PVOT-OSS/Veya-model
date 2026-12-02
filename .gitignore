@@ -8,7 +8,6 @@ __pycache__/
 
 # Generated, never committed: rebuilt from code, published as releases
 data/generated/
-data/lexicon/
 runs/
 checkpoints/
 exports/

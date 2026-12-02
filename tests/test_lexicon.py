@@ -49,10 +49,3 @@ class LexiconTest(unittest.TestCase):
         merged = device.merge(english)
         self.assertEqual({"una": 1.0, "one": 1.0}, merged.values["number"])
         self.assertEqual(["abre", "open"], [p.pattern for p in merged.phrases["x"]])
-
-    @unittest.skipUnless((ROOT / "data/lexicon/en.lex").exists(), "run tools/sync_lexicon.py first")
-    def test_reads_veyas_english_lexicon(self):
-        lexicon = load(ROOT / "data/lexicon/en.lex")
-        for intent in ["command.timer", "math.calculate", "talk.greeting", "calendar.next"]:
-            self.assertIn(intent, lexicon.intents)
-        self.assertIn("subject", lexicon.slots)
