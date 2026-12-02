@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Every dataset Veya-model may touch. use = "train" | "eval" | "excluded". See docs/data-policy.md.
+
+[veya-lexicon]
+licence = "AGPL-3.0-or-later"
+url = "https://github.com/PVOT-OSS/Veya"
+use = "train"
+notes = "Our own phrases and word lists, read at the commit pinned in veya.toml."
+
+[massive]
+licence = "CC-BY-4.0"
+url = "https://github.com/alexa/massive"
+use = "train"
+notes = "1M utterances, 51 languages, intents and slots. Attribution required."
+
+[slurp]
+licence = "CC-BY-4.0"
+url = "https://github.com/pswietojanski/slurp"
+use = "train"
+notes = "English source of MASSIVE."
+
+[clinc150]
+licence = "CC-BY-3.0"
+url = "https://github.com/clinc/oos-eval"
+use = "train"
+notes = "150 intents plus out-of-scope; mainly for abstention."
+
+[snips]
+licence = "CC0-1.0"
+url = "https://github.com/sonos/nlu-benchmark"
+use = "train"
+notes = "7 intents with slots."
+
+[taskmaster]
+licence = "CC-BY-4.0"
+url = "https://github.com/google-research-datasets/Taskmaster"
+use = "train"
+notes = "Task dialogs; reply-ranking pairs."
+
+[multiwoz]
+licence = "MIT"
+url = "https://github.com/budzianowski/multiwoz"
+use = "train"
+notes = "Task dialogs; reply-ranking pairs."
+
+[miracl]
+licence = "Apache-2.0"
+url = "https://github.com/project-miracl/miracl"
+use = "train"
+notes = "Multilingual retrieval; search ranking."
+
+[schema-guided-dialogue]
+licence = "CC-BY-SA-4.0"
+url = "https://github.com/google-research-datasets/dstc8-schema-guided-dialogue"
+use = "eval"
+notes = "Share-alike: eval only until the maintainer decides."
+
+[samsum]
+licence = "CC-BY-NC-ND-4.0"
+url = "https://arxiv.org/abs/1911.12237"
+use = "excluded"
+notes = "Non-commercial, no derivatives."
+
+[dialogsum]
+licence = "CC-BY-NC-SA-4.0"
+url = "https://github.com/cylnlp/dialogsum"
+use = "excluded"
+notes = "Non-commercial."
+
+[ms-marco]
+licence = "LicenseRef-non-commercial-research"
+url = "https://github.com/microsoft/msmarco"
+use = "excluded"
+notes = "Non-commercial research only."
+
+[cnn-dailymail]
+licence = "LicenseRef-unclear"
+url = "https://github.com/abisee/cnn-dailymail"
+use = "excluded"
+notes = "No clear licence for the articles."
