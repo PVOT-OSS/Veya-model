@@ -38,8 +38,10 @@ The plan and its sources are in `docs/roadmap.md`; the reasoning is in Veya's re
 ```
 veya_model/      Python package
   lexicon.py     reads Veya's .lex files (same format as Veya's Lexicon.kt)
+  javaregex.py   runs Veya's Java regular expressions on Python's re
+  matcher.py     resolves text to an intent and slots exactly like Veya's phrase rules
 data/            source manifest, pinned lexicon snapshot; generated data is not committed
-docs/            contract, data policy, roadmap, model cards
+docs/            contract, data policy, roadmap, matcher notes, model cards
 tests/           unit tests (python3 -m unittest)
 tools/           helper scripts (lexicon sync)
 ```

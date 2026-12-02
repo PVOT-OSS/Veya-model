@@ -31,7 +31,7 @@ against this document. Version 0 is a draft: nothing ships until version 1 is ag
 
 - Text is normalised the same way as Veya's `Utterance` (lowercase, curly apostrophes to straight,
   fillers and leading wake words removed) before tokenisation. The normaliser is part of the contract and
-  tested in both repositories.
+  tested in both repositories; here it is `Normalizer` in `veya_model/matcher.py` (`docs/matcher.md`).
 - `input_ids`: int32 `[1, 64]`, padded; `attention_mask`: int32 `[1, 64]`.
 
 ## Outputs
