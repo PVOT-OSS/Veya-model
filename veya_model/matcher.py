@@ -1,0 +1,568 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+"""A Python reference of how Veya turns text into an intent, the referee for every generated sentence.
+
+It mirrors, file by file, Veya's Kotlin at the commit pinned in `veya.toml`:
+
+- `Lexicon.kt` `expand()`: `<list>` becomes an alternation of the list's words, longest first and
+  escaped; `{slot}` a lazy named group `.+?`; `{slot=regex}` a named group around the expanded regex.
+- `Requirements.kt`: words a phrase cannot match without, checked before the regex.
+- `Utterance.kt`: lowercase, curly apostrophes to straight, wake words dropped at the start, fillers
+  dropped anywhere, whitespace collapsed, punctuation trimmed from the edges.
+- `PatternMatcher.kt`: the whole normalised text must match; per intent, the phrase with the highest
+  confidence wins and the earlier one on ties; slot values are trimmed and empty ones dropped.
+- `IntentEngine.kt`: matches below 0.6 are ignored; when another intent is within 0.1 of the best,
+  the result is ambiguous. Confidences are 32-bit floats, as in Kotlin.
+
+Phrases are only half of Veya's decision: some handlers also check the slot values (is it arithmetic,
+a date, a phone number?). `resolve(..., veto=...)` emulates such checks.
+"""
+
+from __future__ import annotations
+
+import re
+import struct
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from veya_model import javaregex
+from veya_model.lexicon import Lexicon, load
+
+ANY = ".+?"
+NEVER = "(?!)"
+_NAME = re.compile(r"[a-z@][a-z0-9.]*")
+_SLOT = re.compile(r"[a-z][a-zA-Z0-9]*")
+
+ACCEPT_THRESHOLD = 0.6
+AMBIGUITY_MARGIN = 0.1
+
+# The order Veya registers its handlers in (`DeviceHandlers`, `CapabilityCommands`, `ContextHandlers`),
+# which orders candidates of equal confidence. Intents not listed here follow, sorted.
+VEYA_ORDER = (
+    "device.battery",
+    "device.torch.on",
+    "device.torch.off",
+    "app.open",
+    "settings.open",
+    "time.now",
+    "date.today",
+    "device.info",
+    "math.calculate",
+    "math.convert",
+    "date.until",
+    "date.which",
+    "calendar.next",
+    "calendar.day",
+    "talk.greeting",
+    "talk.thanks",
+    "talk.identity",
+    "talk.help",
+    "talk.wellbeing",
+    "talk.goodbye",
+    "command.timer",
+    "command.alarm",
+    "command.alarms",
+    "command.map",
+    "command.web",
+    "command.play",
+    "command.link",
+    "command.event",
+    "command.call",
+    "command.text",
+    "command.photo",
+    "command.video",
+    "command.audio",
+    "command.call.contact",
+    "command.text.contact",
+    "context.search",
+    "context.vocabulary",
+    "context.vocabulary.messages",
+)
+
+# Handler groups as Veya's tests build them, for resolving against the same set of handlers.
+DEVICE_INTENTS = VEYA_ORDER[:20]
+CAPABILITY_INTENTS = VEYA_ORDER[20:35]
+CONTEXT_INTENTS = VEYA_ORDER[35:]
+
+# Lexicon sections that are not intents of their own: `command.app` splits "… in <app>" off a subject.
+HELPERS = {"command.app": "splits a trailing app name off a command's subject; never resolved alone"}
+
+# Lists Veya fills at runtime instead of from the lexicon.
+PAGES = "pages"  # the words of every settings page OpenSettingsHandler knows
+SETTINGS_PAGES = (
+    "wifi bluetooth display sound battery location notifications apps storage security accessibility "
+    "date language network airplane"
+).split()
+RUNTIME_LISTS = ("types", "flags")  # words connected apps declare, used by context.vocabulary
+_PAGE_WORDS = "settings.page."
+_MESSAGE_WORDS = "vocabulary.message"
+_MESSAGES = "context.vocabulary.messages"
+
+# The platform adds English day and month names to these lists (java.time, Locale.ENGLISH).
+_PLATFORM_LISTS = {
+    "weekday": "monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun",
+    "month": "january february march april may june july august september october november december "
+    "jan feb mar apr jun jul aug sep oct nov dec",
+}
+
+
+def f32(value: float) -> float:
+    """[value] rounded to a 32-bit float, like Kotlin's `Float`."""
+    return struct.unpack("f", struct.pack("f", value))[0]
+
+
+def _utf16_length(text: str) -> int:
+    """Kotlin's `String.length`: UTF-16 code units, which sorts list words."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+# ---------------------------------------------------------------------------------------------
+# Lexicon.kt: phrase templates to regular expressions
+# ---------------------------------------------------------------------------------------------
+
+
+def list_end(pattern: str, start: int) -> int:
+    end = pattern.find(">", start)
+    if end < 0:
+        return -1
+    return end if _NAME.fullmatch(pattern[start + 1 : end]) else -1
+
+
+def slot_end(pattern: str, start: int) -> int:
+    depth = 0
+    for index in range(start, len(pattern)):
+        char = pattern[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                name = pattern[start + 1 : index].split("=", 1)[0]
+                return index if _SLOT.fullmatch(name) else -1
+    return -1
+
+
+def alternation(words: Collection[str]) -> str:
+    if not words:
+        return NEVER
+    ordered = sorted(words, key=_utf16_length, reverse=True)
+    return "(?:" + "|".join(javaregex.escape(w) for w in ordered) + ")"
+
+
+def expand(
+    pattern: str,
+    words: Callable[[str], Collection[str]],
+    slots: list[str],
+    inner: dict[str, str] | None = None,
+) -> str:
+    """The Java regex for a phrase template; appends slot names to [slots] like Lexicon.kt.
+
+    [inner] (optional) receives each slot's own expanded regex, for generators.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        end_list = list_end(pattern, index) if char == "<" else -1
+        end_slot = slot_end(pattern, index) if char == "{" else -1
+        if end_list > 0:
+            out.append(alternation(words(pattern[index + 1 : end_list])))
+            index = end_list + 1
+        elif end_slot > 0:
+            body = pattern[index + 1 : end_slot]
+            name = body.split("=", 1)[0]
+            regex = expand(body.split("=", 1)[1], words, slots, inner) if "=" in body else ANY
+            slots.append(name)
+            if inner is not None:
+                inner[name] = regex
+            out.append(f"(?<{name}>{regex})")
+            index = end_slot + 1
+        else:
+            out.append(char)
+            index += 1
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------------------------
+# Requirements.kt: what text must contain before the regex runs
+# ---------------------------------------------------------------------------------------------
+
+_QUANTIFIERS = "?*+{"
+_SPECIAL = "()[]{}<>\\.*+?^$|"
+
+
+def requirements(template: str, words: Callable[[str], Collection[str]]) -> list[list[str]]:
+    if _has_top_level_alternation(template):
+        return []
+    required: list[list[str]] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        literal = "".join(run).strip()
+        if literal:
+            required.append([literal])
+        run.clear()
+
+    index = 0
+    while index < len(template):
+        char = template[index]
+        if char == "\\":
+            flush()
+            index += 2
+        elif char == "(":
+            flush()
+            end = _closing(template, index, "(", ")")
+            if end < 0:
+                return required
+            if not _optional(template, end + 1):
+                options = _alternatives(template[index + 1 : end])
+                if options is not None:
+                    required.append(options)
+            index = end + 1
+        elif char == "[":
+            flush()
+            end = _closing(template, index, "[", "]")
+            if end < 0:
+                return required
+            index = end + 1
+        elif char == "<" and list_end(template, index) > 0:
+            flush()
+            end = list_end(template, index)
+            if not _optional(template, end + 1):
+                required.append(list(words(template[index + 1 : end])))
+            index = end + 1
+        elif char == "{":
+            slot = slot_end(template, index)
+            if slot < 0 and run:
+                run.pop()
+            flush()
+            end = slot if slot > 0 else template.find("}", index)
+            if end < 0:
+                return required
+            index = end + 1
+        elif char in "?*+":
+            if run:
+                run.pop()
+            flush()
+            index += 1
+        elif char in ".^$":
+            flush()
+            index += 1
+        else:
+            run.append(char)
+            index += 1
+    flush()
+    return required
+
+
+def _optional(template: str, at: int) -> bool:
+    return at < len(template) and template[at] in _QUANTIFIERS
+
+
+def _alternatives(group: str) -> list[str] | None:
+    body = group[2:] if group.startswith("?:") else group
+    if any(c in _SPECIAL and c != "|" for c in body):
+        return None
+    options = [o.strip() for o in body.split("|")]
+    return None if any(not o for o in options) else options
+
+
+def _closing(template: str, start: int, opening: str, closing: str) -> int:
+    depth = 0
+    index = start
+    while index < len(template):
+        char = template[index]
+        if char == "\\":
+            index += 1
+        elif char == opening:
+            depth += 1
+        elif char == closing:
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return -1
+
+
+def _has_top_level_alternation(template: str) -> bool:
+    depth = 0
+    index = 0
+    while index < len(template):
+        char = template[index]
+        if char == "\\":
+            index += 1
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "|" and depth == 0:
+            return True
+        index += 1
+    return False
+
+
+def satisfied(required: Collection[Collection[str]], text: str) -> bool:
+    return all(any(word in text for word in group) for group in required)
+
+
+# ---------------------------------------------------------------------------------------------
+# Utterance.kt: normalisation
+# ---------------------------------------------------------------------------------------------
+
+_WHITESPACE = javaregex.compile(r"\s+")
+_EDGE_PUNCTUATION = javaregex.compile(r"^[\p{Punct}\s]+|[\p{Punct}\s]+$")
+
+
+class Normalizer:
+    """Veya's `Utterance.Fillers`: [words] dropped anywhere, [wake] words only at the start."""
+
+    def __init__(self, words: Collection[str] = (), wake: Collection[str] = ()):
+        filler = self._alternation(words)
+        leading = self._alternation(wake)
+        self._fillers = javaregex.compile(rf"\b{filler}\b[,]?") if filler else None
+        self._wake = javaregex.compile(rf"^[\p{{Punct}}\s]*{leading}\b[,]?") if leading else None
+
+    @staticmethod
+    def _alternation(words: Collection[str]) -> str | None:
+        if not words:
+            return None
+        ordered = sorted(words, key=_utf16_length, reverse=True)
+        return "(" + "|".join(javaregex.escape(w) for w in ordered) + ")"
+
+    @classmethod
+    def of(cls, lexicon: Lexicon) -> Normalizer:
+        return cls(_table(lexicon, "utterance.filler"), _table(lexicon, "utterance.wake", optional=True))
+
+    def __call__(self, text: str) -> str:
+        lower = text.lower().replace("’", "'")
+        awake = self._wake.sub(" ", lower) if self._wake else lower
+        without = self._fillers.sub(" ", awake) if self._fillers else awake
+        return _EDGE_PUNCTUATION.sub("", _WHITESPACE.sub(" ", without)).strip()
+
+
+NO_FILLERS = Normalizer()
+
+
+# ---------------------------------------------------------------------------------------------
+# Phrases, matches and resolutions
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Phrase:
+    intent: str
+    index: int
+    confidence: float  # as a 32-bit float
+    template: str
+    regex: str  # Java syntax, as Veya compiles it
+    slots: tuple[str, ...]
+    slot_regex: Mapping[str, str]
+    required: tuple[tuple[str, ...], ...]
+
+    @property
+    def compiled(self) -> re.Pattern[str]:
+        return javaregex.compile(self.regex)
+
+    def may_match(self, text: str) -> bool:
+        return satisfied(self.required, text)
+
+
+@dataclass(frozen=True)
+class Match:
+    intent: str
+    confidence: float
+    phrase: int
+    text: str  # the normalised text that matched
+    slots: Mapping[str, str] = field(default_factory=dict)
+    spans: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Resolution:
+    kind: str  # "matched", "ambiguous" or "none"
+    candidates: tuple[Match, ...] = ()
+
+    @property
+    def intent(self) -> str | None:
+        return self.candidates[0].intent if self.kind == "matched" else None
+
+    @property
+    def match(self) -> Match | None:
+        return self.candidates[0] if self.kind == "matched" else None
+
+
+NO_MATCH = Resolution("none")
+
+
+def _table(lexicon: Lexicon, name: str, optional: bool = False) -> list[str]:
+    """The words of list [name]: Veya keeps `[words]`, `[values]` and platform names in one table."""
+    found = name in lexicon.words or name in lexicon.values or name in _PLATFORM_LISTS
+    if not found:
+        if optional:
+            return []
+        raise KeyError(f"Lexicon has no list {name}")
+    out = list(lexicon.words.get(name, []))
+    out += [w for w in lexicon.values.get(name, {}) if w not in out]
+    out += [w for w in _PLATFORM_LISTS.get(name, "").split() if w not in out]
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# The matcher
+# ---------------------------------------------------------------------------------------------
+
+
+class Matcher:
+    """Resolves text to an intent the way Veya does, phrase by phrase.
+
+    [lists] supplies runtime lists (`types`, `flags`; `pages` is built from the lexicon unless given).
+    Intents that use a runtime list that is not supplied are skipped, as in Veya, and recorded in
+    [skipped]. [intents] limits and orders the intents (default: all, in Veya's order, without
+    helpers). [fillers] False normalises without fillers or wake words, like a bare `IntentEngine`.
+    """
+
+    def __init__(
+        self,
+        lexicon: Lexicon,
+        *,
+        lists: Mapping[str, Collection[str]] | None = None,
+        intents: Collection[str] | None = None,
+        fillers: bool = True,
+    ):
+        self.lexicon = lexicon
+        self.lists: dict[str, list[str]] = {k: list(v) for k, v in (lists or {}).items()}
+        if PAGES not in self.lists:
+            pages = [_table(lexicon, _PAGE_WORDS + p, optional=True) for p in SETTINGS_PAGES]
+            self.lists[PAGES] = list(dict.fromkeys(w for page in pages for w in page))
+        self.normalize = Normalizer.of(lexicon) if fillers else NO_FILLERS
+        self.skipped: dict[str, str] = {}
+        self.phrases: dict[str, list[Phrase]] = {}
+        for intent in self._ordered(intents):
+            try:
+                self.phrases[intent] = self.compile(intent)
+            except _MissingList as missing:
+                self.skipped[intent] = f"runtime list <{missing.name}> not supplied"
+        if _MESSAGES in self.phrases and not any(
+            w in self.lists.get("types", []) for w in _table(lexicon, _MESSAGE_WORDS, optional=True)
+        ):
+            del self.phrases[_MESSAGES]
+            self.skipped[_MESSAGES] = "no type is a message word (vocabulary.message)"
+
+    def _ordered(self, intents: Collection[str] | None) -> list[str]:
+        known = [i for i in self.lexicon.intents if i not in HELPERS]
+        if intents is not None:
+            unknown = set(intents) - set(self.lexicon.intents)
+            if unknown:
+                raise KeyError(f"Not lexicon intents: {sorted(unknown)}")
+            known = [i for i in self.lexicon.intents if i in set(intents)]
+        rank = {intent: index for index, intent in enumerate(VEYA_ORDER)}
+        return sorted(known, key=lambda i: (rank.get(i, len(rank)), i))
+
+    @property
+    def intents(self) -> list[str]:
+        return list(self.phrases)
+
+    def words(self, name: str) -> list[str]:
+        if name in self.lists:
+            return self.lists[name]
+        if name in RUNTIME_LISTS:
+            raise _MissingList(name)
+        return _table(self.lexicon, name)
+
+    def compile(self, intent: str) -> list[Phrase]:
+        """The phrases of [intent] (helpers included), like `Lexicon.phrases(intent, lists)`."""
+        out = []
+        for index, phrase in enumerate(self.lexicon.phrases[intent]):
+            slots: list[str] = []
+            inner: dict[str, str] = {}
+            regex = expand(phrase.pattern, self.words, slots, inner)
+            javaregex.compile(regex)  # fail early on syntax Java would reject or we can't mirror
+            required = requirements(phrase.pattern, self.words)
+            out.append(
+                Phrase(
+                    intent,
+                    index,
+                    f32(phrase.confidence),
+                    phrase.pattern,
+                    regex,
+                    tuple(slots),
+                    inner,
+                    tuple(tuple(g) for g in required),
+                )
+            )
+        return out
+
+    # PatternMatcher.match
+    def match(self, text: str, intent: str, *, normalized: bool = False) -> Match | None:
+        """The best phrase match of [intent] for [text], before any handler check."""
+        norm = text if normalized else self.normalize(text)
+        best: Match | None = None
+        for phrase in self.phrases[intent]:
+            if best is not None and best.confidence >= phrase.confidence:
+                continue
+            if not phrase.may_match(norm):
+                continue
+            found = phrase.compiled.fullmatch(norm)
+            if found is None:
+                continue
+            slots: dict[str, str] = {}
+            spans: dict[str, tuple[int, int]] = {}
+            for name in phrase.slots:
+                value = found.group(name)
+                if value is None or not value.strip():
+                    continue
+                start = found.start(name) + len(value) - len(value.lstrip())
+                slots[name] = value.strip()
+                spans[name] = (start, start + len(value.strip()))
+            best = Match(intent, phrase.confidence, phrase.index, norm, slots, spans)
+        return best
+
+    def candidates(self, text: str, *, normalized: bool = False) -> list[Match]:
+        """Every intent whose phrases match [text], in Veya's order, before thresholds and checks."""
+        norm = text if normalized else self.normalize(text)
+        if not norm:
+            return []
+        return [m for intent in self.phrases if (m := self.match(norm, intent, normalized=True))]
+
+    # IntentEngine.resolve
+    def resolve(
+        self,
+        text: str,
+        *,
+        veto: Callable[[Match], bool] | Collection[str] | None = None,
+        normalized: bool = False,
+    ) -> Resolution:
+        """What Veya does with [text]: one intent, an ambiguity, or nothing.
+
+        [veto] rejects candidates as unmirrored handler checks would: a set of intent ids, or a
+        function returning True for a match to reject.
+        """
+        if veto is not None and not callable(veto):
+            vetoed = set(veto)
+            veto = lambda m: m.intent in vetoed  # noqa: E731
+        found = self.candidates(text, normalized=normalized)
+        if veto is not None:
+            found = [m for m in found if not veto(m)]
+        threshold = f32(ACCEPT_THRESHOLD)
+        found = sorted((m for m in found if m.confidence >= threshold), key=lambda m: -m.confidence)
+        if not found:
+            return NO_MATCH
+        top = found[0].confidence
+        margin = f32(AMBIGUITY_MARGIN)
+        close = [m for m in found if f32(top - m.confidence) < margin]
+        if len(close) > 1:
+            return Resolution("ambiguous", tuple(close))
+        return Resolution("matched", (found[0],))
+
+
+class _MissingList(KeyError):
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.name = name
+
+
+def english(root: Path | None = None, **options) -> Matcher:
+    """A matcher over the committed English lexicon snapshot."""
+    base = root or Path(__file__).resolve().parent.parent
+    return Matcher(load(base / "data/lexicon/en.lex"), **options)
