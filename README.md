@@ -38,7 +38,7 @@ The plan and its sources are in `docs/roadmap.md`; the reasoning is in Veya's re
 ```
 veya_model/      Python package
   lexicon.py     reads Veya's .lex files (same format as Veya's Lexicon.kt)
-data/            source manifest; generated data is not committed
+data/            source manifest, pinned lexicon snapshot; generated data is not committed
 docs/            contract, data policy, roadmap, model cards
 tests/           unit tests (python3 -m unittest)
 tools/           helper scripts (lexicon sync)
@@ -46,10 +46,25 @@ tools/           helper scripts (lexicon sync)
 
 ## Getting started
 
+The repository is self-contained: Veya's lexicon is committed in `data/lexicon/` at the commit pinned in
+`veya.toml`, so a fresh clone builds and tests on its own.
+
 ```sh
-python3 -m unittest discover -s tests      # run the tests
-python3 tools/sync_lexicon.py              # copy the pinned lexicon from a local Veya checkout
+python3 -m unittest discover -s tests      # run the tests (Python 3.12+, no dependencies yet)
 ```
+
+## Keeping in step with Veya
+
+Veya owns the lexicon; this repository follows it deliberately, never silently.
+
+```sh
+python3 tools/sync_lexicon.py --check      # with ../Veya checked out: did Veya's intents change?
+python3 tools/sync_lexicon.py --to HEAD    # pin Veya's current HEAD and update data/lexicon/
+```
+
+Commit a sync on its own ("feat: Follow Veya's lexicon at <commit>") with the intents it adds or removes,
+so every model release can say exactly which Veya it was built for. Going the other way, the app accepts a
+model only if `docs/contract.md`'s version and the model's `labels.json` match what it has handlers for.
 
 ## Licence
 
