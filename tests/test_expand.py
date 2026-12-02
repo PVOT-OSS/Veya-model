@@ -1,10 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
 
+import contextlib
+import io
+import json
 import random
+import tempfile
 import unittest
+from pathlib import Path
 
-from veya_model.expand import NOT_GENERATED, Expander, SlotValues, expander
+from veya_model.expand import NOT_GENERATED, Expander, SlotValues, expander, main
 from veya_model.lexicon import parse
 from veya_model.matcher import Matcher
 
@@ -72,6 +77,21 @@ class ExpandTest(unittest.TestCase):
         m = Matcher(parse("[intent dial]\n0.9 dial {number=\\d{3} \\d{4}}"), fillers=False)
         for sentence in Expander(m, seed=2).intent("dial", 5):
             self.assertRegex(sentence.text, r"^dial \d{3} \d{4}$")
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_writes_jsonl_and_prints_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "nested" / "sample.jsonl"
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                self.assertEqual(0, main(["--per-phrase", "2", "--seed", "1", "--out", str(out)]))
+            records = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(records)
+        report = printed.getvalue()
+        self.assertIn("command.timer", report)
+        self.assertRegex(report, r"command\.app +skipped")
+        self.assertIn(f"total: {len(records)} kept", report)
 
 
 if __name__ == "__main__":

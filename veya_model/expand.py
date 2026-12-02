@@ -10,11 +10,16 @@ next roadmap step) when a value fits the slot's own regex, or else by walking th
 Every sentence is then refereed by the matcher: it is kept only when Veya would resolve it to the same
 intent with the same slot values, and its spans come from that match. Anything else is dropped and
 counted by reason, so the data can never claim what Veya would not do.
+
+    python3 -m veya_model.expand --per-phrase 20 --seed 1 --out data/generated/sample.jsonl
 """
 
 from __future__ import annotations
 
+import argparse
+import json
 import random
+import sys
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -319,3 +324,39 @@ def expander(root: Path = ROOT, values: SlotValues | None = None, seed: int = 0)
     values = values or SlotValues()
     matcher = Matcher(load(root / "data/lexicon/en.lex"), lists=values.lists())
     return Expander(matcher, values, seed)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python3 -m veya_model.expand", description=__doc__.split("\n")[0])
+    parser.add_argument("--per-phrase", type=int, default=20, help="sentences per phrase (at most)")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--out", type=Path, default=ROOT / "data/generated/sample.jsonl")
+    args = parser.parse_args(argv)
+
+    gen = expander(seed=args.seed)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with args.out.open("w", encoding="utf-8") as out:
+        for sentence in gen.intents(args.per_phrase):
+            out.write(json.dumps(sentence.to_json(), ensure_ascii=False) + "\n")
+
+    report = gen.report
+    width = max(len(i) for i in gen.matcher.intents)
+    print(f"{'intent':<{width}}  kept  dropped  repeats  why dropped")
+    for intent in gen.matcher.intents:
+        drops = report.drops(intent)
+        why = ", ".join(f"{reason} {n}" for reason, n in drops.items())
+        print(
+            f"{intent:<{width}}  {report.kept[intent]:>4}  {sum(drops.values()):>7}  "
+            f"{report.repeats[intent]:>7}  {why}"
+        )
+    for intent, why in {**NOT_GENERATED, **gen.matcher.skipped}.items():
+        print(f"{intent:<{width}}  skipped: {why}")
+    print(
+        f"total: {sum(report.kept.values())} kept, {sum(report.dropped.values())} dropped, "
+        f"{sum(report.repeats.values())} repeats -> {args.out}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

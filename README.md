@@ -40,7 +40,8 @@ veya_model/      Python package
   lexicon.py     reads Veya's .lex files (same format as Veya's Lexicon.kt)
   javaregex.py   runs Veya's Java regular expressions on Python's re
   matcher.py     resolves text to an intent and slots exactly like Veya's phrase rules
-data/            source manifest, pinned lexicon snapshot; generated data is not committed
+  expand.py      turns lexicon phrases into labelled sentences, refereed by the matcher
+data/            source manifest, pinned lexicon snapshot; data/generated/ is never committed
 docs/            contract, data policy, roadmap, matcher notes, model cards
 tests/           unit tests (python3 -m unittest)
 tools/           helper scripts (lexicon sync)
@@ -52,7 +53,20 @@ The repository is self-contained: Veya's lexicon is committed in `data/lexicon/`
 `veya.toml`, so a fresh clone builds and tests on its own.
 
 ```sh
-python3 -m unittest discover -s tests      # run the tests (Python 3.12+, no dependencies yet)
+python3 -m unittest discover -s tests      # run the tests (Python 3.12+, standard library only)
+python3 -m veya_model.expand --per-phrase 20 --seed 1 --out data/generated/sample.jsonl
+```
+
+The second command writes one labelled sentence per line,
+`{"text", "intent", "slots": [{"name", "start", "end", "value"}]}`, and prints per intent how many
+sentences were kept and why others were dropped. A sentence is kept only if the matcher (Veya's phrase
+rules in Python, see `docs/matcher.md`) resolves it to the same intent and slot values; the same seed
+always gives the same file.
+
+```python
+from veya_model.matcher import english
+
+english().resolve("Hey Veya, set a timer for 10 minutes").match.slots   # {'subject': '10 minutes'}
 ```
 
 ## Keeping in step with Veya
