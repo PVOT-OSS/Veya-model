@@ -94,6 +94,11 @@ class NegativesTest(unittest.TestCase):
         again = negatives(self.matcher, self.rows, self.cards, self.table, self.pool, self.allowed, 1, blocked)
         self.assertEqual([], [n for n in again if n.kind == NEAR_MISS])
 
+    def test_excluded_texts_are_not_taught(self):
+        texts = {n.text for n in self.negs if n.kind == NEAR_MISS}
+        again = negatives(self.matcher, self.rows, self.cards, self.table, self.pool, self.allowed, 1, (), texts)
+        self.assertEqual([], [n for n in again if n.kind == NEAR_MISS])
+
     def test_the_same_seed_gives_the_same_negatives(self):
         again = negatives(self.matcher, self.rows, self.cards, self.table, self.pool, self.allowed, seed=1)
         self.assertEqual([n.to_json() for n in self.negs], [n.to_json() for n in again])

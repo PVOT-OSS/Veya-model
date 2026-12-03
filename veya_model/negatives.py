@@ -160,14 +160,16 @@ def negatives(
     allowed: Collection[str],
     seed: int,
     exclude: Collection[tuple[str, str]] = (),
+    exclude_texts: Collection[str] = (),
 ) -> list[Negative]:
     """Hard negatives for [rows], all naming only [allowed] actions.
 
-    Near misses whose (action, template) is in [exclude] (an evaluation split's phrasings) are dropped,
-    so a negative never teaches a test phrasing.
+    Near misses whose (action, template) is in [exclude], or whose text is in [exclude_texts] (another
+    split's phrasings and texts), are dropped, so a negative never teaches a test phrasing.
     """
     all_kinds = kinds(cards.values())
     blocked = set(exclude)
+    taken = set(exclude_texts)
     out: list[Negative] = []
     for row in rows:
         rng = random.Random(f"{seed}/{row.source}/{row.text}")
@@ -179,6 +181,6 @@ def negatives(
             if altered is not None:
                 out.append(Negative(row.text, row.action, row.action, SLOT_KIND, card=altered.text))
         missed = near_miss(matcher, row, pool, allowed, rng)
-        if missed is not None and (missed.action, missed.template) not in blocked:
+        if missed is not None and (missed.action, missed.template) not in blocked and missed.text not in taken:
             out.append(missed)
     return out
