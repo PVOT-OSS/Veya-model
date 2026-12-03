@@ -80,3 +80,9 @@ licence = "LicenseRef-unclear"
 url = "https://github.com/abisee/cnn-dailymail"
 use = "excluded"
 notes = "No clear licence for the articles."
+
+[phonebench]
+licence = "CC-BY-NC-SA-4.0"
+url = "https://arxiv.org/abs/2611.41383"
+use = "excluded"
+notes = "Technical report only; nothing released; trajectories from unnamed models. Its evaluation ideas are followed (docs/roadmap.md), never its data."

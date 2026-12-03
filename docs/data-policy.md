@@ -24,7 +24,8 @@ A dataset not in the manifest may not be used. Tests check that code only loads 
 maintainer decides whether trained weights count as adapted material.
 
 **Non-commercial or no-derivatives** sets are `excluded`: SAMSum (CC BY-NC-ND 4.0), DialogSum
-(CC BY-NC-SA 4.0), MS MARCO (non-commercial research only). Sets without a clear licence (e.g.
+(CC BY-NC-SA 4.0), MS MARCO (non-commercial research only), PhoneBench (CC BY-NC-SA 4.0, and its trajectories
+come from unnamed models). Sets without a clear licence (e.g.
 CNN/DailyMail) are `excluded`.
 
 ## Teachers
