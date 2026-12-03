@@ -11,7 +11,7 @@ from pathlib import Path
 
 from veya_model.expand import NOT_GENERATED, Expander, SlotValues, expander, main
 from veya_model.lexicon import parse
-from veya_model.matcher import Matcher
+from veya_model.matcher import SHARED_PHRASES, Matcher
 
 PER_PHRASE = 5
 
@@ -42,10 +42,17 @@ class ExpandTest(unittest.TestCase):
                 self.assertEqual(record["value"], sentence.text[record["start"] : record["end"]], sentence.text)
 
     def test_every_intent_yields_sentences(self):
-        lexicon = self.gen.matcher.lexicon
-        expected = set(lexicon.intents) - set(NOT_GENERATED)
-        self.assertEqual(expected, {s.intent for s in self.sentences})
+        matcher = self.gen.matcher
+        self.assertEqual(set(matcher.intents), {s.intent for s in self.sentences})
+        self.assertEqual({}, matcher.skipped)  # the default runtime lists cover every intent
         self.assertEqual({"command.app"}, set(NOT_GENERATED))
+        self.assertEqual(set(matcher.lexicon.intents) - set(NOT_GENERATED), set(matcher.intents) - set(SHARED_PHRASES))
+
+    def test_typed_addresses_only_for_the_address_handler(self):
+        for sentence in self.sentences:
+            to = {n: v for n, _, _, v in sentence.slots}.get("to")
+            if sentence.intent.startswith("compose.email"):
+                self.assertEqual(sentence.intent == "compose.email.address", "@" in (to or ""), sentence.text)
 
     def test_records_have_the_documented_shape(self):
         record = next(s for s in self.sentences if s.slots).to_json()

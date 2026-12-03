@@ -35,11 +35,22 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Lexicon sections no sentence is generated for, and why.
 NOT_GENERATED = dict(HELPERS)
+# Handlers that answer only phrases capturing a slot; other phrases of their section can't be theirs.
+NEEDS_SLOT = {"compose.email.address": "to"}  # only a typed address in {to} makes an email the address one
 
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 _PREFERRED = _LETTERS + "0123456789 "
 _WORDS = ("my", "phone", "now", "the", "level", "today", "new", "status", "sam", "notes", "42", "7")
 _EXTRA_REPEATS = 2
+
+
+# People, typed addresses and message words for the composing intents. No filler words ("please", "can
+# you"), no words the phrases use as separators ("about", "that", "to say") and no closing punctuation,
+# which normalising would drop.
+_NAMES = ("sam", "sam lee", "mom", "alex roy", "priya", "dad")
+_ADDRESSES = ("sam@example.com", "pat@example.org", "alex.roy@mail.example.net")
+_TOPICS = ("the meeting tomorrow", "lunch", "the report", "friday's trip", "the budget")
+_BODIES = ("i'll be late", "see you at noon", "the slides are ready", "running ten minutes behind", "call me back")
 
 
 class SlotValues:
@@ -80,6 +91,27 @@ class SlotValues:
         "calendar.day": {"subject": ("tomorrow", "today", "friday")},
         "context.vocabulary": {"subject": ("sam", "groceries"), "app": ("messages", "notes")},
         "context.vocabulary.messages": {"subject": ("sam", "alex")},
+        "compose.email": {"to": _NAMES, "about": _TOPICS, "body": _BODIES},
+        "compose.email.address": {"to": _ADDRESSES, "about": _TOPICS, "body": _BODIES},
+        "compose.message": {"to": _NAMES, "body": _BODIES},
+        "compose.reply": {"to": _NAMES},
+        # Pasted text: never starting with a word the request itself may end with ("this", "for me").
+        "summary.text": {
+            "text": (
+                "the meeting moved to friday. bring the slides",
+                "we shipped the release on monday. the next one is due in march",
+                "rain is expected all weekend. the match may be cancelled",
+                "council approved the park budget. work starts in spring",
+            )
+        },
+        "summary.context": {"subject": ("sam", "the trip", "groceries"), "app": ("signal", "keep")},
+        "summary.context.messages": {"subject": ("sam", "mom", "alex roy")},
+        # Queries never start with an article (the phrases drop it) and connected apps are not declared
+        # types (a type makes it context.vocabulary's).
+        "search.phone": {
+            "query": ("milk", "dinner plans", "dentist", "sam lee", "wifi password", "jazz"),
+            "app": ("contacts", "calendar", "apps", "settings", "spotify", "keep"),
+        },
     }
     # Values that only make sense together (Veya checks that the units convert).
     JOINT: Mapping[str, Sequence[Mapping[str, str]]] = {
@@ -256,6 +288,8 @@ class Expander:
 
     def intent(self, intent: str, per_phrase: int) -> Iterator[Sentence]:
         for phrase in self.matcher.phrases[intent]:
+            if intent in NEEDS_SLOT and NEEDS_SLOT[intent] not in phrase.slots:
+                continue
             yield from self.phrase(phrase, per_phrase)
 
     def phrase(self, phrase: Phrase, count: int) -> Iterator[Sentence]:
