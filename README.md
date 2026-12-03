@@ -41,18 +41,22 @@ veya_model/      Python package
   javaregex.py   runs Veya's Java regular expressions on Python's re
   matcher.py     resolves text to an intent and slots exactly like Veya's phrase rules
   expand.py      turns lexicon phrases into labelled sentences, refereed by the matcher
-  cards.py       action cards (the contract's text format) for every intent
+  cards.py       action cards, built exactly like Veya's ActionCards.kt (golden files in data/lexicon/action-cards/)
   dataset.py     request–action pairs, splits by template, held-out actions, cleaning
   negatives.py   hard negatives: confusable intents, wrong slot kinds, near-miss slot values
   external.py    MASSIVE, CLINC150, SNIPS: pinned downloads, loaders, mapping to Veya's actions
   contamination.py  word n-gram overlap between training and every test set
+  ambiguity.py   requests where Veya's rules ask which of two actions (for the clarify margin)
   build.py       builds all of the above into data/generated/ and writes the data card
-  pairs.py       what each training stage reads: public intents as cards, hard negatives, BIO slot tags
+  teacher.py     the pinned, allow-listed embedding teacher (multilingual-e5-small) for distillation
+  pairs.py       what each training stage reads: public intents as cards, card pools, Veya's test sentences,
+                 needs_writer labels, BIO slot tags
   calibration.py temperature, abstain threshold, clarify margin, ECE (standard library only)
   encoder.py     the dual encoder: shared transformer, request/action heads, slot tagger, tokenizer
-  train.py       three-stage training on CPU (broad pairs → hard negatives → Veya data with replay)
+  train.py       three-stage training on CPU (broad pairs → hard negatives → Veya data with replay), none as a
+                 learned score, varied and renamed cards, leave-out, distillation
   evaluate.py    the roadmap's gates: accuracy, held-out actions, hard negatives, abstention, forgetting
-  export.py      LiteRT (.tflite, int8) and ONNX export, release files, size and latency
+  export.py      one int8 LiteRT file with request and action signatures, ONNX fallback, release files, latency
 data/            source manifest, label mappings, pinned lexicon snapshot; data/generated/ and
                  data/cache/ (downloads) are never committed
 docs/            contract, data policy, roadmap, matcher notes, data card, results/
@@ -106,9 +110,11 @@ uv pip install --python .venv/bin/python --index-strategy unsafe-best-match -r r
 # or: python3 -m venv .venv && .venv/bin/pip install -r requirements-train.txt
 
 python3 -m veya_model.build --seed 1                                  # data/generated/ (above)
-.venv/bin/python -m veya_model.train --seed 1 --out runs/proto        # about an hour on 8 CPU threads
-.venv/bin/python -m veya_model.evaluate runs/proto                    # runs/proto/metrics.json
-.venv/bin/python -m veya_model.export runs/proto --out exports/proto  # .tflite, .onnx, actions.json, labels.json
+python3 -m veya_model.teacher fetch                                   # the pinned teacher, checked by SHA-256
+.venv/bin/python -m veya_model.train --seed 1 --out runs/p21          # two to three hours on 8 CPU threads
+.venv/bin/python -m veya_model.evaluate runs/p21                      # runs/p21/metrics.json
+.venv/bin/python -m veya_model.export runs/p21 --out exports/phase-2.1 --version 0.2.0
+# .tflite (both signatures), .onnx, tokenizer.json, actions.json, labels.json, SHA256SUMS
 ```
 
 `runs/` and `exports/` are gitignored; results with their settings and seeds are written up in
