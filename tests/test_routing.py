@@ -6,6 +6,9 @@ Each row names its source test in Veya (at the commit in veya.toml):
   D = platform/android/src/test/kotlin/org/prauga/assistant/platform/android/DeviceHandlersTest.kt
   C = capabilities/src/test/kotlin/org/prauga/assistant/capabilities/commands/CapabilityCommandsTest.kt
   X = platform/binder/src/test/kotlin/org/prauga/assistant/platform/binder/ContextHandlersTest.kt
+  S = capabilities/src/test/kotlin/org/prauga/assistant/capabilities/search/PhoneSearchTest.kt
+  M = platform/binder/src/test/kotlin/org/prauga/assistant/platform/binder/SummaryHandlersTest.kt
+  Q = platform/binder/src/test/kotlin/org/prauga/assistant/platform/binder/QuickReplyHandlerTest.kt
 Each file builds its engine from a different set of handlers; the matcher uses the same set.
 
 `veto` names intents that a handler check this matcher does not mirror (docs/matcher.md) rejects in
@@ -20,6 +23,8 @@ from veya_model.matcher import (
     CONTEXT_INTENTS,
     DEVICE_INTENTS,
     HANDLER_CHECKS,
+    REPLY_INTENTS,
+    SEARCH_INTENTS,
     english,
 )
 
@@ -32,6 +37,23 @@ CONTEXT = dict(
         "types": ["messages", "texts", "message", "chats", "conversations", "notes", "memos"],
         "flags": ["unread", "new"],
     },
+)
+# PhoneSearchTest adds a stand-in vocabulary handler (a plain PatternMatcher over context.vocabulary's
+# phrases) that knows "memos" and "unread"; the rows below resolve the same with VocabularyPhrases' rules.
+SEARCH = dict(
+    intents=DEVICE_INTENTS + CAPABILITY_INTENTS + SEARCH_INTENTS + ("context.vocabulary",),
+    lists={"types": ["memos"], "flags": ["unread"]},
+)
+# SummaryHandlersTest builds ContextHandlers with fillers; until a messages app is connected nothing is
+# declared, so the vocabulary and app-data summary handlers have no phrases.
+SUMMARIES = dict(intents=CONTEXT_INTENTS)
+SUMMARIES_CONNECTED = dict(
+    intents=CONTEXT_INTENTS,
+    lists={"types": ["messages", "texts", "message"], "flags": ["unread", "new"]},
+)
+REPLIES = dict(intents=REPLY_INTENTS)
+ARTICLE = (  # SummaryHandlersTest.article, shortened: only its first words decide the route
+    "The city council approved the new park budget on Monday. It rained all afternoon."
 )
 CALC = "math.calculate"  # Arithmetic.evaluate fails or the bare value is not asked for
 
@@ -294,6 +316,141 @@ ROWS = {
             Row("why do messages fail to send", None, "X leavesOpenQuestionsAlone"),
             Row("show my recipes", None, "X leavesOpenQuestionsAlone"),
             Row("any new texts", "context.vocabulary", "X understandsAnAppsWordsWhileItIsDisconnected"),
+        ],
+    ),
+    "S": (
+        SEARCH,
+        [
+            *(
+                Row(text, "search.phone", "S everySearchPhraseMeansOneIntent")
+                for text in (
+                    "search for milk", "find milk", "look up milk", "search my phone for milk",
+                    "search the phone for milk", "look up milk on my phone", "search for milk on my phone",
+                    "find sam in my contacts", "search my contacts for sam", "search spotify for jazz",
+                )
+            ),
+            *(
+                Row(text, "search.phone", "S looksForWhatFollowsMyOrThe", slots={"query": query})
+                for text, query in (
+                    ("find my notes", "notes"), ("look up the weather", "weather"),
+                    ("find a restaurant", "restaurant"), ("find the dentist in my calendar", "dentist"),
+                    ("look up my mom on my phone", "mom"), ("find my", "my"),
+                )
+            ),
+            *(
+                Row(text, "search.phone", "S aSearchWithNothingToLookForAsksWhatToFind", slots={"query": None})
+                for text in ("search", "find", "look up", "search for", "search my phone", "search my phone for")
+            ),
+            Row("serch for milk", None, "S aMisspelledSearchIsSuggested"),
+            Row("search the web for kotlin", "command.web", "S webAndAppWordsKeepTheirOwnIntents"),
+            Row("search for kotlin online", "command.web", "S webAndAppWordsKeepTheirOwnIntents", slots={"subject": "kotlin"}),
+            Row("search google for kotlin", "command.web", "S webAndAppWordsKeepTheirOwnIntents"),
+            Row("search for kotlin on google", "command.web", "S webAndAppWordsKeepTheirOwnIntents", slots={"subject": "kotlin"}),
+            Row("search my memos for milk", "context.vocabulary", "S webAndAppWordsKeepTheirOwnIntents"),
+            Row("find coffee near me", "command.map", "S webAndAppWordsKeepTheirOwnIntents"),
+            Row("search for battery", "search.phone", "S aSettingsWordIsASearchNotABatteryQuestion"),
+            Row("find battery settings", "search.phone", "S aSettingsWordIsASearchNotABatteryQuestion"),
+            Row("battery level", "device.battery", "S aSettingsWordIsASearchNotABatteryQuestion"),
+            Row("find battery level", "device.battery", "S aSettingsWordIsASearchNotABatteryQuestion"),
+            Row("search for my battery percentage", "device.battery", "S aSettingsWordIsASearchNotABatteryQuestion"),
+            Row(
+                "search for milk for dinner",
+                "search.phone",
+                "S forInTheQueryIsNotAnAppName",
+                slots={"query": "milk for dinner", "app": None},
+            ),
+            Row(
+                "search spotify for milk",
+                "search.phone",
+                "S saysHonestlyWhenNothingMatches",
+                slots={"query": "milk", "app": "spotify"},
+            ),
+            Row(
+                "search my contacts for milk",
+                "search.phone",
+                "S namingAPlaceSearchesOnlyThere",
+                slots={"query": "milk", "app": "contacts"},
+            ),
+            Row("search notes for eggs", "search.phone", "S namingAPlaceSearchesOnlyThere", slots={"query": "eggs", "app": "notes"}),
+            Row("find milk in my notes", "search.phone", "S findsInAConnectedAppNamedAtTheEnd", slots={"query": "milk", "app": "notes"}),
+            Row(
+                "look for jazz in the spotify app",
+                "search.phone",
+                "S findsInAConnectedAppNamedAtTheEnd",
+                slots={"query": "jazz", "app": "spotify"},
+            ),
+            Row(
+                "search for milk in my apps",
+                "search.phone",
+                "S myAppsIncludesWhatConnectedAppsShare",
+                slots={"query": "milk", "app": "apps"},
+            ),
+        ],
+    ),
+    "M": (
+        SUMMARIES,
+        [
+            Row(f"Summarize: {ARTICLE}", "summary.text", "M summarizesPastedTextAsTyped"),
+            Row(f"tl;dr {ARTICLE}", "summary.text", "M understandsOtherWaysToAsk"),
+            Row(f"Give me the gist of this: {ARTICLE}", "summary.text", "M understandsOtherWaysToAsk"),
+            Row(f"hey veya, sum up {ARTICLE}", "summary.text", "M understandsOtherWaysToAsk"),
+            Row(
+                "please summarize this:\nPlease Call Sam.\nCan you?",
+                "summary.text",
+                "M keepsTheTextsOwnWordsAndLines",
+                slots={"text": "call sam"},  # Veya restores the typed text from the raw request
+            ),
+            Row(
+                "summarize this\nThis year we grew. That helped.",
+                "summary.text",
+                "M keepsTheTextsOwnWordsAndLines",
+                slots={"text": "this year we grew. that helped"},
+            ),
+            Row("sum up for me the following: A. B. C.", "summary.text", "M keepsTheTextsOwnWordsAndLines", slots={"text": "a. b. c"}),
+            *(
+                Row(text, "summary.text", "M asksForTheTextWhenNoneFollows", slots={"text": None})
+                for text in ("summarize this", "give me the gist", "what's the short version", "tl;dr")
+            ),
+            Row("sumarize", None, "M suggestsSummarizingWhenTheVerbIsMisspelled"),
+            Row("what is the capital of france", None, "M suggestsSummarizingWhenTheVerbIsMisspelled"),
+            Row("summarize the meeting moved to friday", "summary.text", "M saysWhenThereIsNothingToCut"),
+            Row("summarize my unread messages", "summary.text", "M respectsGrantsAndSensitivity"),  # app turned off
+        ],
+    ),
+    "M connected": (
+        SUMMARIES_CONNECTED,
+        [
+            Row(
+                "summarize my unread messages",
+                "summary.context",
+                "M summarizesWhatAConnectedAppShares",
+                slots={"flag": "unread", "type": "messages"},
+            ),
+            Row("summarize messages from sam", "summary.context", "M summarizesWhatSomeoneSaid", slots={"subject": "sam"}),
+            # SummarizeContextHandler answers its messages phrases as summary.context; the label is the phrase's.
+            Row("summarize what sam said", "summary.context.messages", "M summarizesWhatSomeoneSaid", slots={"subject": "sam"}),
+            Row("tl;dr my unread", "summary.context.messages", "M summarizesWhatSomeoneSaid"),
+            Row(f"summarize the text of this letter: {ARTICLE}", "summary.text", "M summarizesWhatSomeoneSaid"),
+            Row("sumarize my unred mesages", None, "M suggestsSummarizingAppDataWhenWordsAreMisspelled"),
+            Row("summarize my messages", "summary.context", "M keepsShortListsWhole"),
+        ],
+    ),
+    "Q": (
+        REPLIES,
+        [
+            Row("reply to Sam", "compose.reply", "Q understandsWaysToAskForAReply", slots={"to": "sam"}),
+            Row(
+                "what should I reply to sam's last message",
+                "compose.reply",
+                "Q understandsWaysToAskForAReply",
+                slots={"to": "sam"},
+            ),
+            Row("how do i respond to Sam Lee", "compose.reply", "Q understandsWaysToAskForAReply", slots={"to": "sam lee"}),
+            Row("suggest some replies for mom", "compose.reply", "Q understandsWaysToAskForAReply", slots={"to": "mom"}),
+            Row("reply", "compose.reply", "Q understandsWaysToAskForAReply", slots={"to": None}),
+            Row("reply to sam", "compose.reply", "Q offersRepliesToTheLatestMessageFromThatPerson"),
+            Row("replly to sam", None, "Q aNearMissSuggestsReplying"),
+            Row("reply to Bob", "compose.reply", "Q saysWhenThereIsNoMessage"),
         ],
     ),
 }  # fmt: skip

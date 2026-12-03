@@ -86,7 +86,14 @@ class ExpandTest(unittest.TestCase):
         )
 
     def test_required_words_never_reject_a_match(self):  # L requiredWordsNeverRejectAMatch
-        m = english(lists={"types": ["messages", "notes"], "flags": ["unread"]})
+        m = english(
+            lists={
+                "types": ["messages", "notes"],
+                "flags": ["unread"],
+                "scopes": ["contacts", "calendar"],
+                "pages": ["battery", "wifi"],
+            }
+        )
         sentences = [
             "set a timer for 10 minutes", "10 minute timer", "countdown 5 minutes",
             "count down from 30 seconds", "wake me up at 7am", "set an alarm", "show my alarms",
@@ -104,7 +111,20 @@ class ExpandTest(unittest.TestCase):
             "what date is 3 weeks from now", "when is halloween", "hii", "thanks", "what can you do",
             "what's my next meeting", "what's on my calendar tomorrow", "am i free on friday",
             "call sam lee", "text mom saying hi", "how many cups in a liter",
-            "convert 212 f to celsius", "square root of 81",
+            "convert 212 f to celsius", "square root of 81", "search my phone for milk",
+            "look up dentist on my phone", "find sam in my contacts", "search spotify for jazz", "find milk",
+            "search for battery", "find wifi settings", "search for milk for dinner", "search my phone",
+            "search for", "find my notes", "find milk in my notes", "find battery level",
+            "search google for kotlin", "search for kotlin on google", "find the dentist in my calendar",
+            "summarize this", "summarize: the meeting moved. bring slides.",
+            "tl;dr the meeting moved to friday", "give me the gist of this: we won",
+            "summarize my unread messages", "summarize messages from sam", "summarize my unread",
+            "summarize what sam said", "give me the gist of my notes", "give me the gist",
+            "what's the short version", "email sam about the meeting tomorrow",
+            "write an email to sam@example.com saying hi", "draft an email about the report to alex",
+            "email to sam about lunch", "email about lunch to sam", "send an email about the report", "email",
+            "draft a text to mom saying i'm late", "compose a message to sam", "write a text to 555 0100 saying hi",
+            "reply to sam", "what should i reply to sam's last message", "suggest some replies for mom",
         ]  # fmt: skip
         matched = 0
         for phrases in m.phrases.values():
