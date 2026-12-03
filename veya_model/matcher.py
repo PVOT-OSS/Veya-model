@@ -98,8 +98,11 @@ SETTINGS_PAGES = (
     "wifi bluetooth display sound battery location notifications apps storage security accessibility "
     "date language network airplane"
 ).split()
+SCOPES = "scopes"  # the words of every place PhoneSearchHandler can narrow a search to
+SEARCH_SCOPES = ("apps", "settings", "contacts", "calendar", "connected")  # SearchScope entries
 RUNTIME_LISTS = ("types", "flags")  # words connected apps declare (VocabularyPhrases.kt)
 _PAGE_WORDS = "settings.page."
+_SCOPE_WORDS = "search.source."
 _MESSAGE_WORDS = "vocabulary.message"
 
 # Handlers built on `VocabularyPhrases.kt`: their own phrases, then (only when a declared type is a
@@ -539,9 +542,9 @@ def _table(lexicon: Lexicon, name: str, optional: bool = False) -> list[str]:
 class Matcher:
     """Resolves text to an intent the way Veya does, phrase by phrase.
 
-    [lists] supplies runtime lists (`types`, `flags`; `pages` is built from the lexicon unless given).
-    Intents that use a runtime list that is not supplied are skipped, as in Veya, and recorded in
-    [skipped]. [intents] limits and orders the intents (default: all, in Veya's order, without
+    [lists] supplies runtime lists (`types`, `flags`; `pages` and `scopes` are built from the lexicon
+    unless given). Intents that use a runtime list that is not supplied are skipped, as in Veya, and
+    recorded in [skipped]. [intents] limits and orders the intents (default: all, in Veya's order, without
     helpers). [fillers] False normalises without fillers or wake words, like a bare `IntentEngine`.
     [checks] False turns off the mirrored handler checks.
     """
@@ -557,9 +560,11 @@ class Matcher:
     ):
         self.lexicon = lexicon
         self.lists: dict[str, list[str]] = {k: list(v) for k, v in (lists or {}).items()}
-        if PAGES not in self.lists:
-            pages = [_table(lexicon, _PAGE_WORDS + p, optional=True) for p in SETTINGS_PAGES]
-            self.lists[PAGES] = list(dict.fromkeys(w for page in pages for w in page))
+        built = ((PAGES, _PAGE_WORDS, SETTINGS_PAGES), (SCOPES, _SCOPE_WORDS, SEARCH_SCOPES))
+        for name, prefix, entries in built:
+            if name not in self.lists:
+                words = [_table(lexicon, prefix + entry, optional=True) for entry in entries]
+                self.lists[name] = list(dict.fromkeys(w for group in words for w in group))
         self.normalize = Normalizer.of(lexicon) if fillers else NO_FILLERS
         self.checks = checks
         self._arithmetic = _Arithmetic(lexicon)

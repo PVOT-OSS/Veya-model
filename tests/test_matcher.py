@@ -48,6 +48,15 @@ class ExpandTest(unittest.TestCase):
         self.assertEqual(["y"], m.intents)
         self.assertIn("x", m.skipped)
 
+    def test_scopes_are_every_search_source_word(self):  # PhoneSearchHandler.scopes
+        m = matcher(
+            "[words search.source.apps]\napps\n[words search.source.contacts]\ncontacts | people\n"
+            "[intent x]\n0.9 find {query=.+?} in {app=<scopes>}"
+        )
+        self.assertEqual(["apps", "contacts", "people"], m.lists["scopes"])
+        self.assertEqual({"query": "sam", "app": "people"}, m.match("find sam in people", "x").slots)
+        self.assertIsNone(m.match("find sam in spotify", "x"))
+
     def test_longest_words_first(self):
         m = matcher("[words w]\nmode | airplane mode | airplane\n[intent x]\n0.9 {page=<w>}( on)?")
         self.assertIn(r"(?:airplane\ mode|airplane|mode)", m.phrases["x"][0].regex)
