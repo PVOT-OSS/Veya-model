@@ -36,8 +36,9 @@ actions ──► action text ──► action encoder ──► cached embeddin
   Output: one embedding, cached.
 - **Slot tagger.** A token head on the request encoder that marks spans for the chosen action's slots
   (`subject`, `number`, `source`…). Veya's parsers then read the spans exactly.
-- **Out of scope.** A calibrated threshold on the best score (and a `none` card) lets Veya say "I didn't catch
-  that" instead of guessing.
+- **Three outcomes.** The best action clearly wins: *act*. Two actions are close: *ask* which one (Veya shows them
+  as choices). Nothing scores well (or the `none` card wins): *don't act*, and say "I didn't catch that". The
+  margins are calibrated and shipped with the model.
 
 ## Action cards
 
@@ -75,6 +76,16 @@ The CLM recipe, in three stages, on licence-clean data only:
   as an extra example of the action (a nearest-neighbour memory, kilobytes). Overnight, while charging, it may
   also refit a tiny per-user adjustment with replay of base examples, kept only if it passes the personal exam
   and Veya's fixed regression set.
+
+## The model chooses actions, never values
+
+The model decides *what* to do and *where* the details are in the request. It never chooses a value from the
+user's data: which phone number, which time, which address. Those come from Veya's context engine with their
+source and date, and Veya's parsers check them. When the data offers two believable values (a number corrected
+later in a thread, a meeting moved in chat, two contacts in the same trade), Veya prefers the newest source,
+says which one it used, and asks when two fit equally. Drafts show where each value came from, and the user
+always presses the last button. PhoneBench (arXiv 2611.41383) found that phone agents fail mostly here, picking
+the outdated or look-alike value, even when they operate the apps correctly.
 
 ## What this is not
 
