@@ -44,6 +44,22 @@ teachers, all Apache-2.0 or MIT:
 models), or from Llama-family models (models trained on their output must carry the Llama name). Gemma 3
 outputs are avoided; prefer Gemma 4.
 
+## Hard negatives
+
+Look-alike wrong answers used in training stage 2 (`roadmap.md`) come only from:
+
+- Veya's own lexicon: intents the matcher reports as confusable, the same intent with a wrong slot kind, and
+  near-miss slot values;
+- `train` datasets in the manifest;
+- paraphrases from the allowed teachers above.
+
+Other projects' published hard negatives are not reused unless their generator is an allowed teacher. For
+example, the Contrastive Language Models release generated its negatives with Gemini 2.5 Flash-Lite, which this
+policy excludes. Their recipe is fine to follow; their generated data is not.
+
+Datasets other projects train on (e.g. Nemotron DQA, the Agent Data Protocol collection) enter
+`data/sources.toml` only after their licences have been checked line by line, like every other source.
+
 ## Our own data
 
 - **Synthetic from Veya's lexicon:** phrases, word lists and slot values at a pinned Veya commit. Labels are
