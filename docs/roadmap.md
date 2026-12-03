@@ -11,7 +11,7 @@ Effort estimates are from the research note and are rough.
 | Phase | Outcome | Veya milestone | Effort |
 | --- | --- | --- | --- |
 | **0. Foundations** | Repository, data policy, contract, lexicon reader, pinned lexicon sync, Python matcher and expander | — | done |
-| **1. Data pipeline** | Labelled sentences (intent + BIO slots) from the lexicon; **action cards** for every intent; **request–action pairs**; **hard negatives** from confusable intents and near-miss slot values; MASSIVE/CLINC150/SNIPS mapped to Veya's actions or `none`; splits with **held-out actions**; data card | M3 | 1–2 weeks |
+| **1. Data pipeline** | Labelled sentences (intent + BIO slots) from the lexicon; **action cards** for every intent; **request–action pairs**; **hard negatives** from confusable intents and near-miss slot values; MASSIVE/CLINC150/SNIPS mapped to Veya's actions or `none`; splits with **held-out actions**; data card (`python3 -m veya_model.build`, `data-card.md`) | M3 | built; BIO tags and slots for public data open |
 | **2. Dual encoder** | Request and action encoders (3–8 MB int8 together) trained in three stages (below); slot tagger; calibrated abstention; LiteRT export; benchmark on Pixel 7–10 | M3 | 2–3 weeks |
 | **3. More actions** | Quick replies, search results and summary sentences as action cards scored by the same encoders; "needs the writer?" head; SDK action cards built on the phone | M4 | 3–4 weeks |
 | **4. Personal layer** | The user's corrected requests stored as extra embeddings per action (nearest neighbour); optional overnight refit of a tiny per-user adjustment with replay, kept only if it passes a personal exam and Veya's fixed regression set | M4 | 2–3 weeks |

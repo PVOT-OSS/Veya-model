@@ -41,8 +41,15 @@ veya_model/      Python package
   javaregex.py   runs Veya's Java regular expressions on Python's re
   matcher.py     resolves text to an intent and slots exactly like Veya's phrase rules
   expand.py      turns lexicon phrases into labelled sentences, refereed by the matcher
-data/            source manifest, pinned lexicon snapshot; data/generated/ is never committed
-docs/            contract, data policy, roadmap, matcher notes, model cards
+  cards.py       action cards (the contract's text format) for every intent
+  dataset.py     request–action pairs, splits by template, held-out actions, cleaning
+  negatives.py   hard negatives: confusable intents, wrong slot kinds, near-miss slot values
+  external.py    MASSIVE, CLINC150, SNIPS: pinned downloads, loaders, mapping to Veya's actions
+  contamination.py  word n-gram overlap between training and every test set
+  build.py       builds all of the above into data/generated/ and writes the data card
+data/            source manifest, label mappings, pinned lexicon snapshot; data/generated/ and
+                 data/cache/ (downloads) are never committed
+docs/            contract, data policy, roadmap, matcher notes, data card
 tests/           unit tests (python3 -m unittest)
 tools/           helper scripts (lexicon sync)
 ```
@@ -62,6 +69,19 @@ The second command writes one labelled sentence per line,
 sentences were kept and why others were dropped. A sentence is kept only if the matcher (Veya's phrase
 rules in Python, see `docs/matcher.md`) resolves it to the same intent and slot values; the same seed
 always gives the same file.
+
+The whole phase-1 data set (action cards, request–action pairs split by template with some actions held out,
+hard negatives, MASSIVE/CLINC150/SNIPS mapped to Veya's actions, the contamination check and the data card):
+
+```sh
+python3 -m veya_model.external fetch                      # pinned downloads into data/cache/, checked by SHA-256
+python3 -m veya_model.build --seed 1 --card docs/data-card.md
+python3 -m veya_model.build --no-external                 # only Veya's lexicon, no downloads
+```
+
+`docs/data-card.md` lists every source, licence and revision and the counts per action and split; the
+same seed gives the same bytes. Public data sets are read only when `data/sources.toml` marks them `train`,
+and their labels map to Veya's actions through the reviewed tables in `data/mappings/`.
 
 ```python
 from veya_model.matcher import english
