@@ -47,9 +47,15 @@ veya_model/      Python package
   external.py    MASSIVE, CLINC150, SNIPS: pinned downloads, loaders, mapping to Veya's actions
   contamination.py  word n-gram overlap between training and every test set
   build.py       builds all of the above into data/generated/ and writes the data card
+  pairs.py       what each training stage reads: public intents as cards, hard negatives, BIO slot tags
+  calibration.py temperature, abstain threshold, clarify margin, ECE (standard library only)
+  encoder.py     the dual encoder: shared transformer, request/action heads, slot tagger, tokenizer
+  train.py       three-stage training on CPU (broad pairs → hard negatives → Veya data with replay)
+  evaluate.py    the roadmap's gates: accuracy, held-out actions, hard negatives, abstention, forgetting
+  export.py      LiteRT (.tflite, int8) and ONNX export, release files, size and latency
 data/            source manifest, label mappings, pinned lexicon snapshot; data/generated/ and
                  data/cache/ (downloads) are never committed
-docs/            contract, data policy, roadmap, matcher notes, data card
+docs/            contract, data policy, roadmap, matcher notes, data card, results/
 tests/           unit tests (python3 -m unittest)
 tools/           helper scripts (lexicon sync)
 ```
@@ -88,6 +94,26 @@ from veya_model.matcher import english
 
 english().resolve("Hey Veya, set a timer for 10 minutes").match.slots   # {'subject': '10 minutes'}
 ```
+
+## Training the prototype
+
+Training needs PyTorch and the export tools (`requirements-train.txt`, CPU builds, about 2 GB) in a
+virtual environment that is never committed:
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --index-strategy unsafe-best-match -r requirements-train.txt
+# or: python3 -m venv .venv && .venv/bin/pip install -r requirements-train.txt
+
+python3 -m veya_model.build --seed 1                                  # data/generated/ (above)
+.venv/bin/python -m veya_model.train --seed 1 --out runs/proto        # about an hour on 8 CPU threads
+.venv/bin/python -m veya_model.evaluate runs/proto                    # runs/proto/metrics.json
+.venv/bin/python -m veya_model.export runs/proto --out exports/proto  # .tflite, .onnx, actions.json, labels.json
+```
+
+`runs/` and `exports/` are gitignored; results with their settings and seeds are written up in
+`docs/results/`. The tests for the training code run only when PyTorch is installed
+(`.venv/bin/python -m unittest discover -s tests`); the plain `python3` run skips them.
 
 ## Keeping in step with Veya
 
