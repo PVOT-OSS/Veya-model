@@ -36,9 +36,14 @@ actions ──► action text ──► action encoder ──► cached embeddin
   Output: one embedding, cached.
 - **Slot tagger.** A token head on the request encoder that marks spans for the chosen action's slots
   (`subject`, `number`, `source`…). Veya's parsers then read the spans exactly.
+- **needs_writer.** A one-number head on the request encoder: does the request ask for open-ended text (an
+  answer, a joke, a recipe) that the optional writer could give, rather than a command?
 - **Three outcomes.** The best action clearly wins: *act*. Two actions are close: *ask* which one (Veya shows them
-  as choices). Nothing scores well (or the `none` card wins): *don't act*, and say "I didn't catch that". The
-  margins are calibrated and shipped with the model.
+  as choices). Nothing scores well: *don't act*, and say "I didn't catch that". `none` is not a card but one
+  learned score that a card must beat, so a new card never competes with a catch-all. The temperature, `none`
+  score, abstain threshold and clarify margin are calibrated and shipped with the model.
+- **One file.** Both encoders ship in one LiteRT file with two signatures (`request`, `action`) that share the
+  backbone's weights.
 
 ## Action cards
 
@@ -47,13 +52,14 @@ Every action is described as text, so built-in intents and third-party actions a
 ```
 action: command.timer
 says: Set a timer
-slots: subject (a duration)
-examples: set a timer for 10 minutes | 10 minute timer | count down from 30 seconds
+slots: subject (duration)
+examples: set a timer for {subject} | {subject} timer | count down from {subject}
 ```
 
-Built-in cards are generated from Veya's lexicon at the pinned commit. Third-party cards come from the SDK:
-the app supplies the name, a one-line description, its slots and a few example phrases, and Veya builds the
-card on the phone. Cards never contain user data.
+Veya builds every card with one builder (`ActionCards.kt`): built-in cards from the lexicon's `[card]` sections,
+third-party cards from what an app declares through the SDK (name, slots with kinds, example requests with
+`{slot}` placeholders). This repository mirrors the builder byte for byte (`cards.py`, Veya's golden files).
+Cards never contain user data.
 
 ## Training (summary; details in `roadmap.md`)
 
