@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Contract with the Veya app (draft, version 0.2)
+# Contract with the Veya app (draft, version 0.3)
 
 What a released understanding model promises the app, and what the app promises the model. Both repositories
 test against this document. Drafts may change freely; nothing ships until version 1 is agreed. The design is
@@ -31,7 +31,18 @@ examples: <phrase> | <phrase> | …
 ```
 
 - Built-in cards are generated from the lexicon by this repository (`actions.json` in a release) and rebuilt by
-  Veya with the same rules, so both sides agree byte for byte (tested in both repositories).
+  Veya with the same rules, so both sides agree byte for byte (tested in both repositories). The rules
+  (`veya_model/cards.py`):
+  - `says` is the handler's `IntentDescriptor.displayName` in English; sections that are another handler's
+    phrases take that handler's name.
+  - `slots` are the action's `{slot}` names in order of first appearance in its phrases, each with its kind
+    (a short noun phrase such as `a duration`, `a contact name`).
+  - `examples` are canonical renderings of the phrases: alternations take branch `v mod n`, optional parts are
+    taken when they hold a slot or `v` is odd, slots take value `v mod n` from the fixed value table. Variant
+    `v = 0, 1, …` of every phrase in turn, kept only when Veya's phrase rules resolve it to the action with
+    those values, at most 6, then cut from the end to 96 word-and-punctuation pieces.
+  - An empty list leaves nothing after its colon (`slots:`). Examples never contain `|`.
+- The `none` card is `action: none`, `says: Nothing Veya can do`, no slots, no examples.
 - SDK cards are built by Veya on the phone from what a third-party app declares: display name, description,
   slots with kinds, 3–10 example phrases. Same format, same encoder.
 - Cards never contain user data.
