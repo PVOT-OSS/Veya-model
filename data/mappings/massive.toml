@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# MASSIVE 1.1 (en-US) intents → Veya actions. Reviewed against random samples of each intent.
+#   "action"      trusted: kept as this action unless Veya's phrase rules answer another
+#   ["a", "b"]    kept only when Veya's phrase rules answer one of these
+#   "none"        out of scope: kept as none unless Veya's phrase rules answer an action
+# MASSIVE's intents are broad (general_greet holds "who are you" and "tell me my alarms", calendar_set holds
+# reminders), so most in-scope ones are lists. Every label of the release is listed.
+
+[labels]
+alarm_query = "command.alarms"
+alarm_remove = "none"                 # Veya can't remove alarms
+alarm_set = "command.alarm"
+audio_volume_down = "none"
+audio_volume_mute = "none"
+audio_volume_other = "none"
+audio_volume_up = "none"
+calendar_query = ["calendar.day", "calendar.next"]
+calendar_remove = "none"
+calendar_set = ["command.event"]      # also holds reminders, which Veya doesn't set
+cooking_query = "none"
+cooking_recipe = "none"
+datetime_convert = "none"             # time zones
+datetime_query = ["time.now", "date.today", "date.which", "date.until"]
+email_addcontact = "none"
+email_query = ["context.vocabulary", "context.vocabulary.messages", "search.phone"]
+email_querycontact = ["search.phone"]
+email_sendemail = ["compose.email", "compose.email.address"]   # also "reply to bob's email", forwarding
+general_greet = ["talk.greeting", "talk.wellbeing"]
+general_joke = "none"
+general_quirky = "none"
+iot_cleaning = "none"
+iot_coffee = "none"
+iot_hue_lightchange = "none"
+iot_hue_lightdim = "none"
+iot_hue_lightoff = "none"
+iot_hue_lighton = "none"
+iot_hue_lightup = "none"
+iot_wemo_off = "none"
+iot_wemo_on = "none"
+lists_createoradd = "none"
+lists_query = "none"
+lists_remove = "none"
+music_dislikeness = "none"
+music_likeness = "none"
+music_query = "none"                  # "what song is this"
+music_settings = "none"               # shuffle, repeat
+news_query = "none"
+play_audiobook = "command.play"
+play_game = "none"
+play_music = "command.play"
+play_podcasts = "command.play"
+play_radio = "command.play"
+qa_currency = "none"                  # Veya converts units, not currencies
+qa_definition = "none"
+qa_factoid = "none"
+qa_maths = "math.calculate"
+qa_stock = "none"
+recommendation_events = "none"
+recommendation_locations = "none"
+recommendation_movies = "none"
+social_post = "none"
+social_query = "none"
+takeaway_order = "none"
+takeaway_query = "none"
+transport_query = "none"
+transport_taxi = "none"
+transport_ticket = "none"
+transport_traffic = "none"
+weather_query = "none"

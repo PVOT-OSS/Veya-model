@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# SNIPS 2017-06 custom intent engines → Veya actions. Same rules as massive.toml. Every intent is listed.
+
+[labels]
+AddToPlaylist = "none"
+BookRestaurant = "none"
+GetWeather = "none"
+PlayMusic = "command.play"
+RateBook = "none"
+SearchCreativeWork = "none"           # "find the movie …": a catalogue search, not the phone's
+SearchScreeningEvent = "none"
