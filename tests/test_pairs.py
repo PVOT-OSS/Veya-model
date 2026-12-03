@@ -57,10 +57,9 @@ class BroadPairsTest(unittest.TestCase):
     def test_cards(self):
         pairs = [BroadPair(t, "alarm_set") for t in ("a", "b", "c|d", "e")] + [BroadPair("x", "none")]
         cards = BroadCards(pairs)
-        self.assertEqual(cards.actions, ["alarm_set", "none"])
+        self.assertEqual(cards.actions, ["alarm_set"])
         self.assertEqual(
-            cards.card("alarm_set", k=2), "action: alarm_set\nsays: Alarm set\nslots:\nexamples: a | b")
-        self.assertEqual(cards.card("none"), "action: none\nsays: Nothing Veya can do\nslots:\nexamples:")
+            cards.card("alarm_set", k=2), "action: alarm_set\nsays: Alarm set\nslots: none\nexamples: a | b")
         drawn = cards.card("alarm_set", random.Random(3), avoid={"a"})
         examples = drawn.split("examples: ")[1].split(" | ")
         self.assertNotIn("a", examples)

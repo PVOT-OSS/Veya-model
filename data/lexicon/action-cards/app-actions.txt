@@ -1,0 +1,33 @@
+id: shopping.add
+name: Add to   shopping list
+slot: item text
+slot: count number
+example: Add {item} to my shopping list
+example: put {count} {item} on the   list
+example: BUY {item}
+example: buy {item}
+example: I’m out of {item}
+
+id: notes.new
+name:    New note
+example: new note
+example: take a note
+example: write this down | now
+example: jot something down
+
+id: rides.book
+name: Book a ride
+slot: place place
+slot: when someday
+slot: who person
+example: book a ride to {place}
+example: get me a car to {place} at {when}
+example: ride for {who} to {place}
+example: one
+example: two
+example: three
+example: four
+example: five
+example: six
+example: seven
+example: eight

@@ -4,9 +4,9 @@
 
 - **Stage 1, broad pairs.** Public requests paired with their data set's own intent, written as an action card
   (`broad_cards`): the label as `says`, other training requests of that label as `examples`. About 200 intents
-  instead of Veya's 45 teach the encoders to read cards they have never seen, which is what an SDK action or a
+  instead of Veya's 43 teach the encoders to read cards they have never seen, which is what an SDK action or a
   held-out action needs. A label that any split maps to a held-out action is left out, so held-out actions stay
-  unseen; CLINC150's `oos` pairs with the `none` card.
+  unseen; CLINC150's `oos` is `none`, which is no card but a score every card must stay below.
 - **Stage 2, hard negatives.** `negatives_train.jsonl`: each request with the look-alike card it must not pick.
 - **Stage 3, Veya data.** `train.jsonl` with Veya's cards, mixed with stage-1 pairs (replay).
 
@@ -22,7 +22,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from veya_model.cards import NONE, format_card
+from veya_model.cards import NONE, card
 
 ROOT = Path(__file__).resolve().parent.parent
 GENERATED = ROOT / "data/generated"
@@ -133,19 +133,17 @@ class BroadCards:
 
     @property
     def actions(self) -> list[str]:
-        return [*self.pool, NONE]
+        return list(self.pool)
 
     def card(self, action: str, rng: random.Random | None = None, avoid: Iterable[str] = (), k: int = 4) -> str:
-        """The card for [action]. Without [rng] the first [k] examples (fixed, for evaluation)."""
-        if action == NONE:
-            return format_card(NONE, "Nothing Veya can do", (), ())
+        """The card for [action] (never `none`). Without [rng] the first [k] examples (fixed, for evaluation)."""
         skip = set(avoid)
         candidates = [t for t in self.pool[action] if t not in skip]
         if rng is None:
             chosen = candidates[:k]
         else:
             chosen = rng.sample(candidates, min(len(candidates), rng.randint(1, MAX_EXAMPLES)))
-        return format_card(action, says(action), (), [t.replace("|", " ") for t in chosen])
+        return card(action, says(action), (), [t.replace("|", " ") for t in chosen]).text
 
 
 # ---------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Contract with the Veya app (draft, version 0.3)
+# Contract with the Veya app (draft, version 0.4)
 
 What a released understanding model promises the app, and what the app promises the model. Both repositories
 test against this document. Drafts may change freely; nothing ships until version 1 is agreed. The design is
@@ -11,41 +11,39 @@ explained in `architecture.md`.
 
 ## Labels come from Veya's lexicon
 
-- **Actions** for built-in features are the `[intent id]` sections of Veya's `lexicon/<language>.lex` at the
-  pinned commit (`veya.toml`), e.g. `command.timer`, `calendar.next`, `talk.greeting`, plus `none` (out of scope),
-  plus the ids of handlers that share a section's phrases (`compose.email.address`, Veya's email handler for
-  typed addresses, on `compose.email`'s phrases).
+- **Actions** for built-in features are the `[card id]` sections of Veya's `lexicon/<language>.lex` at the
+  pinned commit (`veya.toml`), e.g. `command.timer`, `calendar.next`, `talk.greeting`: one per action Veya
+  resolves. Out of scope is `none`, which is an outcome, not an action.
 - **Slots** are the `{slot}` names used in those phrases, e.g. `subject`, `number`, `source`, `target`.
 - A release lists the actions and slots it was trained with (`labels.json`). The app ignores cached actions it
   has no handler for, and the model never invents actions: it only ranks the cards it is given.
 
 ## Action cards
 
-The text the action encoder reads. One per action, UTF-8, at most 128 tokens:
+The text the action encoder reads. One per action, UTF-8, at most 128 tokens. Veya builds every card on the
+phone with one builder (`understanding/…/ActionCards.kt`), for its own actions from the lexicon's `[card]`
+sections and for the actions apps declare through the SDK; this repository mirrors it rule for rule
+(`veya_model/cards.py`) and reproduces Veya's golden files (`ActionCardsTest`, copied to
+`data/lexicon/action-cards/` by every lexicon sync) byte for byte:
 
 ```
 action: <id>
-says: <display name>
-slots: <slot> (<kind>), …
-examples: <phrase> | <phrase> | …
+says: <name>
+slots: <slot> (<kind>), … | none
+examples: <request> | <request> | …
 ```
 
-- Built-in cards are generated from the lexicon by this repository (`actions.json` in a release) and rebuilt by
-  Veya with the same rules, so both sides agree byte for byte (tested in both repositories). The rules
-  (`veya_model/cards.py`):
-  - `says` is the handler's `IntentDescriptor.displayName` in English; sections that are another handler's
-    phrases take that handler's name.
-  - `slots` are the action's `{slot}` names in order of first appearance in its phrases, each with its kind
-    (a short noun phrase such as `a duration`, `a contact name`).
-  - `examples` are canonical renderings of the phrases: alternations take branch `v mod n`, optional parts are
-    taken when they hold a slot or `v` is odd, slots take value `v mod n` from the fixed value table. Variant
-    `v = 0, 1, …` of every phrase in turn, kept only when Veya's phrase rules resolve it to the action with
-    those values, at most 6, then cut from the end to 96 word-and-punctuation pieces.
-  - An empty list leaves nothing after its colon (`slots:`). Examples never contain `|`.
-- The `none` card is `action: none`, `says: Nothing Veya can do`, no slots, no examples.
-- SDK cards are built by Veya on the phone from what a third-party app declares: display name, description,
-  slots with kinds, 3–10 example phrases. Same format, same encoder.
-- Cards never contain user data.
+- Text: runs of space, tab, line feed, vertical tab, form feed and carriage return become one space; leading
+  and trailing spaces go.
+- Examples: also lowercased (root locale), `’` becomes `'`; empty ones, ones containing `|`, and repeats are
+  dropped; at most 10 are kept, in their order. `{slot}` marks where a slot's value goes
+  ("set a timer for {subject}").
+- Kinds: `text`, `number`, `duration`, `time`, `date`, `person`, `place`; anything else becomes `text`.
+- Built-in cards: one per `[card id]` section, sorted by id; `slots` are the slots the intent's phrases
+  capture, in order of first appearance, with the section's `slot <name>: <kind>` (else `text`). Sections whose
+  phrases belong to another action have no card: `compose.email.address` answers on `compose.email`'s card,
+  `context.vocabulary.messages` and `summary.context.messages` on their handlers'.
+- There is no `none` card (see Outputs). Cards never contain user data.
 
 ## Files in a release
 

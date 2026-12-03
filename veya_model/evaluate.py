@@ -118,7 +118,7 @@ def broad_accuracy(scorer: Scorer, data: Data) -> dict:
     tainted = tainted_labels(data.splits, data.held_out)
     train = broad_pairs((r for r in data.splits["train"] if r["source"] != VEYA), excluded=tainted)
     sizes = Counter(p.action for p in train)
-    cards = BroadCards(p for p in train if p.action == NONE or sizes[p.action] >= MIN_EXAMPLES)
+    cards = BroadCards(p for p in train if p.action != NONE and sizes[p.action] >= MIN_EXAMPLES)
     known = set(cards.actions)
     test = [p for p in broad_pairs((r for r in data.splits["test"] if r["source"] != VEYA), excluded=tainted)
             if p.action in known]

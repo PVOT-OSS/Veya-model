@@ -28,11 +28,11 @@ import sys
 import tomllib
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from veya_model import external
-from veya_model.cards import NONE, Card, cards
+from veya_model.cards import NONE, Card, card_action, cards
 from veya_model.contamination import DEFAULT_N, Index, Overlap, measure
 from veya_model.dataset import (
     DEFAULT_HELD_OUT,
@@ -74,15 +74,10 @@ class Build:
     expander_report: dict = field(default_factory=dict)
 
 
-def card_templates(matcher, built: Iterable[Card]) -> set[tuple[str, str]]:
-    """(action, template) of every card example: these phrasings are shown to the model, so they train."""
-    out = set()
-    for card in built:
-        for example in card.examples:
-            found = matcher.resolve(example, normalized=True)
-            spans = [(n, *found.match.spans[n], v) for n, v in found.match.slots.items()]
-            out.add((card.action, template(example, spans)))
-    return out
+def card_templates(built: Iterable[Card]) -> set[tuple[str, str]]:
+    """(action, template) of every card example: these phrasings are shown to the model, so they train.
+    Card examples are templates already: `{slot}` marks where a value goes."""
+    return {(card.action, example) for card in built for example in card.examples}
 
 
 def build(
@@ -94,13 +89,14 @@ def build(
 ) -> Build:
     gen = expander(seed=seed)
     matcher = gen.matcher
-    unknown = set(held_out) - set(matcher.intents)
-    if unknown:
-        raise KeyError(f"Held-out actions that are not intents: {sorted(unknown)}")
     built = cards(matcher)
     by_id = {c.action: c for c in built}
-    pinned = card_templates(matcher, (c for c in built if c.action not in held_out))
-    lexicon = list(veya_rows(gen, per_phrase))
+    unknown = set(held_out) - set(by_id)
+    if unknown:
+        raise KeyError(f"Held-out actions without a card: {sorted(unknown)}")
+    pinned = card_templates(c for c in built if c.action not in held_out)
+    # Rows are labelled with the card they belong to (compose.email.address answers on compose.email's card).
+    lexicon = [replace(r, action=card_action(r.action)) for r in veya_rows(gen, per_phrase)]
     rows = split_veya(lexicon, held_out, seed, pinned)
 
     manifest = external.sources()
@@ -109,21 +105,21 @@ def build(
         files = external.read(external.pin(name, manifest), cache)
         table = external.mapping(name, matcher.intents)
         mapped, mapping[name] = external.apply(name, external.load(name, files, seed), table, matcher)
-        rows += split_external(mapped, held_out)
+        rows += split_external([replace(r, action=card_action(r.action)) for r in mapped], held_out)
 
     examples = {e for c in built for e in c.examples}
     rows, cleaning = clean(rows, examples)
 
     table = confusion(matcher, (r for r in rows if r.source == VEYA), gen.report)
     pool = value_pool(SlotValues())
-    seen = set(by_id) - set(held_out)
+    seen = (set(by_id) - set(held_out)) | {NONE}  # a near miss may leave nothing to do
     eval_templates = {(r.action, r.template) for r in rows if r.split != TRAIN}
     train_templates = {(r.action, r.template) for r in rows if r.split == TRAIN}
     eval_texts = {r.text for r in rows if r.split != TRAIN}
     train_texts = {r.text for r in rows if r.split == TRAIN} | examples
     made: dict[str, list[Negative]] = {}
     for split in SPLITS:
-        allowed = set(by_id) if split == TEST_UNSEEN else seen
+        allowed = (set(by_id) | {NONE}) if split == TEST_UNSEEN else seen
         train = split == TRAIN
         members = [r for r in rows if r.split == split]
         made[split] = negatives(
@@ -211,7 +207,7 @@ def report(b: Build) -> dict:
 def data_card(b: Build, sums: Mapping[str, str], root: Path = ROOT) -> str:
     veya = tomllib.loads((root / "veya.toml").read_text(encoding="utf-8"))["veya"]
     manifest = external.sources(root / "data/sources.toml")
-    order = [c.action for c in b.cards]
+    order = [c.action for c in b.cards] + [NONE]
     # REUSE-IgnoreStart: the data card's own header, not this file's
     lines = [
         "<!--",

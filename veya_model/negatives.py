@@ -25,7 +25,7 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from veya_model.cards import NONE, Card
+from veya_model.cards import NONE, Card, card_action
 from veya_model.dataset import Row, template
 from veya_model.expand import Report, SlotValues
 from veya_model.matcher import ANY, HANDLER_CHECKS, Match, Matcher
@@ -65,7 +65,7 @@ def _rivals(matcher: Matcher, row: Row) -> list[Match]:
     out = []
     for match in matcher.candidates(row.text, normalized=True):
         phrase = matcher.phrases[match.intent][match.phrase]
-        if match.intent == row.action or any(phrase.regex == f"(?<{s}>{ANY})" for s in phrase.slots):
+        if card_action(match.intent) == row.action or any(phrase.regex == f"(?<{s}>{ANY})" for s in phrase.slots):
             continue
         out.append(match)
     return out
@@ -77,10 +77,10 @@ def confusion(matcher: Matcher, rows: Iterable[Row], report: Report | None = Non
     table: Counter = Counter()
     for row in rows:
         for match in _rivals(matcher, row):
-            table[(row.action, match.intent)] += 1
+            table[(row.action, card_action(match.intent))] += 1
     for (intent, reason), n in (report.dropped.items() if report else ()):
-        if reason.startswith("is "):
-            table[(intent, reason[3:])] += n
+        if reason.startswith("is ") and card_action(intent) != card_action(reason[3:]):
+            table[(card_action(intent), card_action(reason[3:]))] += n
     return table
 
 
@@ -91,8 +91,9 @@ def confusable(
     confused ones."""
     out: list[str] = []
     for match in _rivals(matcher, row):
-        if match.intent in allowed and match.intent not in out:
-            out.append(match.intent)
+        other = card_action(match.intent)
+        if other in allowed and other not in out:
+            out.append(other)
     ranked = sorted(((n, other) for (action, other), n in table.items() if action == row.action), key=lambda x: (-x[0], x[1]))
     for _, other in ranked:
         if other not in out and other in allowed:
@@ -136,10 +137,10 @@ def near_miss(
         if not text or matcher.normalize(text) != text:
             continue
         found = matcher.resolve(text, normalized=True)
-        if found.kind == "ambiguous" or found.intent == row.action:
+        action = card_action(found.intent) if found.intent else NONE
+        if found.kind == "ambiguous" or action == row.action:
             continue
-        action = found.intent or NONE
-        if action not in allowed or action in UNSURE:
+        if action not in allowed or found.intent in UNSURE:
             continue
         if found.match:
             spans = tuple(

@@ -8,6 +8,8 @@ repository = "https://github.com/PVOT-OSS/Veya"
 local_checkout = "../Veya"
 commit = "f28887c63e2003157a899ade6980b216da7d7ba0"
 lexicon_dir = "understanding/src/main/resources/org/prauga/assistant/understanding/lexicon"
+# Veya's golden action cards (ActionCardsTest), copied to data/lexicon/action-cards/ with the lexicon
+cards_dir = "understanding/src/test/resources/action-cards"
 
 [files]
 "en.lex" = "ea94166996dcc4c67a638beb5a185c3a77ab25e085a1a3dac0911bed6138d88b"

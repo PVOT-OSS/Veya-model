@@ -1,0 +1,214 @@
+action: app.open
+says: Open an app
+slots: app (text)
+examples: open {app} | launch the {app} app | start {app}
+
+action: calendar.day
+says: Show your calendar for a day
+slots: subject (date)
+examples: what's on my calendar {subject} | what do i have {subject} | am i free {subject}
+
+action: calendar.next
+says: Show your next event
+slots: none
+examples: what's my next meeting | next appointment | what's next on my calendar
+
+action: command.alarm
+says: Set an alarm
+slots: subject (time)
+examples: set an alarm for {subject} | wake me up at {subject} | alarm at {subject}
+
+action: command.alarms
+says: Show alarms
+slots: subject (date)
+examples: show my alarms | what alarms do i have | show my alarms {subject}
+
+action: command.audio
+says: Record audio
+slots: subject (text)
+examples: record a voice note | start recording | record audio {subject}
+
+action: command.call
+says: Call a number
+slots: subject (number)
+examples: call {subject} | dial {subject} | call a number
+
+action: command.call.contact
+says: Call a contact
+slots: subject (person)
+examples: call {subject} | ring {subject} | phone {subject}
+
+action: command.event
+says: Add a calendar event
+slots: subject (text)
+examples: add an event | add {subject} to my calendar | schedule a meeting {subject}
+
+action: command.link
+says: Open a website
+slots: subject (text)
+examples: open {subject} | go to {subject} | open a website
+
+action: command.map
+says: Find a place on the map
+slots: subject (place)
+examples: navigate to {subject} | directions to {subject} | show {subject} on the map
+
+action: command.photo
+says: Take a photo
+slots: subject (text)
+examples: take a photo | take a selfie | snap a picture {subject}
+
+action: command.play
+says: Play music
+slots: subject (text)
+examples: play {subject} | listen to {subject} | play something
+
+action: command.text
+says: Text a number
+slots: number (number), subject (text)
+examples: text {number} {subject} | send a text to {number} saying {subject} | draft a text to {number} saying {subject}
+
+action: command.text.contact
+says: Text a contact
+slots: subject (person)
+examples: text {subject} | message {subject} | send a text to {subject}
+
+action: command.timer
+says: Set a timer
+slots: subject (duration)
+examples: set a timer for {subject} | {subject} timer | count down from {subject}
+
+action: command.video
+says: Record a video
+slots: subject (text)
+examples: record a video | film a clip | record a video {subject}
+
+action: command.web
+says: Search the web
+slots: subject (text)
+examples: search the web for {subject} | google {subject} | look up {subject} online
+
+action: compose.email
+says: Write an email
+slots: to (person), about (text), body (text)
+examples: email {to} about {about} | write an email to {to} saying {body} | draft an email about {about}
+
+action: compose.message
+says: Draft a text
+slots: to (person), body (text)
+examples: draft a text to {to} | compose a message to {to} saying {body} | write a text for {to}
+
+action: compose.reply
+says: Suggest replies
+slots: to (person), body (text)
+examples: reply to {to} | reply to {to} saying {body} | what should i reply to {to} | suggest some replies for {to}
+
+action: context.vocabulary
+says: Look up something in your apps
+slots: flag (text), type (text), subject (text), app (text)
+examples: show my {flag} {type} | {type} from {subject} | search my {type} for {subject} | {type} in {app}
+
+action: date.today
+says: Tell today's date
+slots: none
+examples: what's the date today | what day is it | today's date
+
+action: date.until
+says: Count the days until a date
+slots: subject (date)
+examples: how many days until {subject} | how long until {subject} | days until {subject}
+
+action: date.which
+says: Find the day of a date
+slots: subject (date)
+examples: what day is {subject} | when is {subject} | what date will it be {subject}
+
+action: device.battery
+says: Check the battery
+slots: none
+examples: what's my battery level | how much battery is left | battery percentage
+
+action: device.find
+says: Find my phone
+slots: none
+examples: find my phone | where is my phone | i lost my phone
+
+action: device.info
+says: Show device info
+slots: none
+examples: show my phone info | which android version is this | what phone is this
+
+action: device.torch.off
+says: Turn off the flashlight
+slots: none
+examples: turn off the flashlight | torch off | switch the flashlight off
+
+action: device.torch.on
+says: Turn on the flashlight
+slots: none
+examples: turn on the flashlight | torch on | switch on the torch
+
+action: math.calculate
+says: Calculate
+slots: subject (text)
+examples: what's {subject} | calculate {subject} | how much is {subject}
+
+action: math.convert
+says: Convert units
+slots: source (text), target (text)
+examples: convert {source} to {target} | how many {target} in {source} | {source} in {target}
+
+action: search.phone
+says: Search your phone
+slots: query (text), app (text)
+examples: search my phone for {query} | find {query} in my {app} | look up {query} on my phone
+
+action: settings.open
+says: Open a settings page
+slots: page (text)
+examples: open {page} settings | go to {page} | open settings
+
+action: summary.context
+says: Summarize what your apps share
+slots: flag (text), type (text), subject (text), app (text)
+examples: summarize my {flag} {type} | summarize {type} from {subject} | give me the gist of my {type}
+
+action: summary.text
+says: Summarize text
+slots: text (text)
+examples: summarize {text} | tl;dr {text} | give me the gist of this: {text}
+
+action: talk.goodbye
+says: Say goodbye
+slots: none
+examples: bye | good night | see you
+
+action: talk.greeting
+says: Say hello
+slots: none
+examples: hi | hello veya | good morning
+
+action: talk.help
+says: Show what Veya can do
+slots: none
+examples: help | what can i ask | how do i use this
+
+action: talk.identity
+says: Say who Veya is
+slots: none
+examples: who are you | what's your name | who made you
+
+action: talk.thanks
+says: Say thanks
+slots: none
+examples: thanks | thank you so much | perfect
+
+action: talk.wellbeing
+says: Ask how Veya is
+slots: none
+examples: how are you | how's it going | you good
+
+action: time.now
+says: Tell the time
+slots: none
+examples: what time is it | what's the time | current time

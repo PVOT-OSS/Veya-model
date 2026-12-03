@@ -1,0 +1,14 @@
+action: shopping.add
+says: Add to shopping list
+slots: item (text), count (number)
+examples: add {item} to my shopping list | put {count} {item} on the list | buy {item} | i'm out of {item}
+
+action: notes.new
+says: New note
+slots: none
+examples: new note | take a note | jot something down
+
+action: rides.book
+says: Book a ride
+slots: place (place), when (text), who (person)
+examples: book a ride to {place} | get me a car to {place} at {when} | ride for {who} to {place} | one | two | three | four | five | six | seven

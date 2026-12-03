@@ -123,7 +123,7 @@ class Trainer:
         tainted = tainted_labels(data.splits, held)
         pairs = broad_pairs((r for r in train if r["source"] != VEYA), excluded=tainted)
         sizes = Counter(p.action for p in pairs)
-        self.broad = [p for p in pairs if p.action == NONE or sizes[p.action] >= MIN_EXAMPLES]
+        self.broad = [p for p in pairs if p.action != NONE and sizes[p.action] >= MIN_EXAMPLES]
         self.broad_cards = BroadCards(self.broad)
         self.excluded_labels = sorted(tainted)
         self.veya_rows = [r for r in train if r["action"] in self.cards]
@@ -179,8 +179,6 @@ class Trainer:
         labels = list(dict.fromkeys(r.action for r in rows))
         others = [a for a in self.broad_cards.actions if a not in labels]
         labels += self.rng.sample(others, max(0, min(len(others), self.s.broad_candidates - len(labels))))
-        if NONE not in labels:
-            labels.append(NONE)
         avoid = {r.text for r in rows}
         card_texts = [self.broad_cards.card(a, self.rng, avoid) for a in labels]
         index = {a: i for i, a in enumerate(labels)}

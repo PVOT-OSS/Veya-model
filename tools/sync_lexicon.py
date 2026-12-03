@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "veya.toml"
 SNAPSHOT = ROOT / "data" / "lexicon"
+GOLDEN = SNAPSHOT / "action-cards"
 sys.path.insert(0, str(ROOT))
 
 from veya_model.lexicon import parse  # noqa: E402
@@ -32,9 +33,9 @@ def _git(checkout: Path, *args: str) -> bytes:
     return subprocess.run(["git", "-C", str(checkout), *args], capture_output=True, check=True).stdout
 
 
-def _files_at(checkout: Path, commit: str, directory: str) -> dict[str, bytes]:
+def _files_at(checkout: Path, commit: str, directory: str, suffix: str = ".lex") -> dict[str, bytes]:
     names = _git(checkout, "ls-tree", "--name-only", f"{commit}:{directory}").decode().split()
-    return {n: _git(checkout, "show", f"{commit}:{directory}/{n}") for n in names if n.endswith(".lex")}
+    return {n: _git(checkout, "show", f"{commit}:{directory}/{n}") for n in names if n.endswith(suffix)}
 
 
 def _write_pin(commit: str, files: dict[str, bytes]) -> None:
@@ -84,6 +85,15 @@ def main() -> int:
     for name, content in files.items():
         (SNAPSHOT / name).write_bytes(content)
         print(f"{name}: {len(content)} bytes from {commit[:12]}")
+    if "cards_dir" in config:  # Veya's golden action cards, which tests/test_cards.py reproduces
+        golden = _files_at(checkout, commit, config["cards_dir"], ".txt")
+        GOLDEN.mkdir(exist_ok=True)
+        for old in GOLDEN.glob("*.txt"):
+            if old.name not in golden:
+                old.unlink()
+        for name, content in golden.items():
+            (GOLDEN / name).write_bytes(content)
+            print(f"action-cards/{name}: {len(content)} bytes from {commit[:12]}")
     _write_pin(commit, files)
     return 0
 

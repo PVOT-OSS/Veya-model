@@ -41,7 +41,7 @@ class NegativesTest(unittest.TestCase):
 
     def test_the_matcher_reports_the_known_look_alikes(self):
         for pair in [
-            ("compose.email", "compose.email.address"),
+            ("summary.context", "summary.text"),
             ("command.text", "command.text.contact"),
             ("command.call", "command.call.contact"),
         ]:

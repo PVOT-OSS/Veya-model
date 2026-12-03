@@ -1,98 +1,102 @@
 # SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
 # SPDX-License-Identifier: Apache-2.0
+"""Cards are built exactly like Veya's ActionCards.kt: the golden files of ActionCardsTest, copied with the
+lexicon snapshot into data/lexicon/action-cards/, must come out byte for byte."""
 
-import html
-import re
-import subprocess
-import tomllib
 import unittest
 from pathlib import Path
 
-from veya_model.cards import MAX_PIECES, NONE, SAYS, SLOT_KINDS, Card, cards, format_card, pieces
-from veya_model.expand import expander
+from veya_model.cards import (
+    CARD_OF,
+    KINDS,
+    MAX_EXAMPLES,
+    PLACEHOLDER,
+    Card,
+    built_in,
+    card,
+    card_action,
+    cards,
+    join,
+)
+from veya_model.lexicon import parse
+from veya_model.matcher import english
 
 ROOT = Path(__file__).resolve().parent.parent
+GOLDEN = ROOT / "data/lexicon/action-cards"
+
+
+def app_actions(text: str) -> list[Card]:
+    """ActionCardsTest.appActions: `key: value` lines, a blank line between actions."""
+    out = []
+    for block in text.strip().split("\n\n"):
+        action = says = ""
+        slots, examples = [], []
+        for line in block.split("\n"):
+            key, _, value = line.partition(": ")
+            if key == "id":
+                action = value
+            elif key == "name":
+                says = value
+            elif key == "slot":
+                slots.append((value.split(" ", 1)[0], value.split(" ", 1)[1] if " " in value else ""))
+            elif key == "example":
+                examples.append(value)
+        out.append(card(action, says, slots, examples))
+    return out
 
 
 class CardsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.matcher = expander().matcher
+        cls.matcher = english()
         cls.cards = cards(cls.matcher)
         cls.by_id = {c.action: c for c in cls.cards}
 
-    def test_one_card_per_action_plus_none(self):
-        self.assertEqual([*self.matcher.intents, NONE], [c.action for c in self.cards])
-        self.assertEqual(set(self.matcher.intents), set(SAYS))
-        self.assertLessEqual(set(SLOT_KINDS), set(SAYS))
+    def test_built_in_cards_match_veyas_golden_file(self):
+        self.assertEqual((GOLDEN / "builtin-cards.txt").read_text(encoding="utf-8"), join(self.cards))
 
-    def test_the_contract_format(self):
-        self.assertEqual(
-            "action: command.timer\nsays: Set a timer\nslots: subject (a duration)\n"
-            "examples: set timer | set timer 10 minutes | set 10 minutes timer | timer 10 minutes | "
-            "10 minutes timer | countdown 10 minutes",
-            self.by_id["command.timer"].text,
+    def test_app_cards_match_veyas_golden_file(self):
+        built = app_actions((GOLDEN / "app-actions.txt").read_text(encoding="utf-8"))
+        self.assertEqual((GOLDEN / "app-cards.txt").read_text(encoding="utf-8"), join(built))
+
+    def test_every_action_veya_resolves_has_a_card(self):  # ActionCardsTest.everyActionVeyaResolvesHasACard
+        self.assertEqual(set(self.matcher.lexicon.intents) - set(CARD_OF) - {"command.app"}, set(self.by_id))
+        self.assertEqual("compose.email", card_action("compose.email.address"))
+        self.assertEqual("command.timer", card_action("command.timer"))
+
+    def test_slots_and_kinds_are_real_ones(self):
+        for c in self.cards:
+            self.assertTrue(all(k in KINDS for _, k in c.slots), c.action)
+            named = {n for e in c.examples for n in PLACEHOLDER.findall(e)}
+            self.assertLessEqual(named, {n for n, _ in c.slots}, c.action)
+            self.assertGreaterEqual(len(c.examples), 3, c.action)
+
+    def test_every_kind_of_whitespace_becomes_one_space(self):
+        built = card(" a.b\t", "Do\n\tit \r\n now\u000b\u000c", [], ["  Go\tNow  ", "", "   "])
+        self.assertEqual("action: a.b\nsays: Do it now\nslots: none\nexamples: go now", built.text)
+
+    def test_examples_are_cleaned_and_capped(self):
+        built = card("x", "X", [("a", "someday")], ["I’m {a}", "i'm {a}", "a | b", *(f"e{i}" for i in range(20))])
+        self.assertEqual(("i'm {a}", *(f"e{i}" for i in range(MAX_EXAMPLES - 1))), built.examples)
+        self.assertEqual((("a", "text"),), built.slots)
+
+    def test_the_first_language_with_a_card_keeps_it(self):
+        lexicon = parse("[card a]\nsays: Eins\nexample: eins").merge(
+            parse("[card a]\nsays: One\nexample: one\n[card b]\nsays: Two\nexample: two")
         )
-        self.assertEqual("action: none\nsays: Nothing Veya can do\nslots:\nexamples:", self.by_id[NONE].text)
+        self.assertEqual(["Eins", "Two"], [c.says for c in built_in(lexicon)])
 
-    def test_cards_are_deterministic(self):
-        again = [c.text for c in cards(expander(seed=99).matcher)]
-        self.assertEqual([c.text for c in self.cards], again)
-
-    def test_examples_resolve_to_their_action(self):
-        for card in self.cards[:-1]:
-            self.assertTrue(card.examples, card.action)
-            for example in card.examples:
-                self.assertEqual(card.action, self.matcher.resolve(example).intent, example)
-
-    def test_cards_fit_the_budget(self):
-        for card in self.cards:
-            self.assertLessEqual(pieces(card.text), MAX_PIECES, card.action)
-            self.assertLessEqual(len(card.examples), 6)
-
-    def test_email_cards_tell_contacts_from_addresses(self):
-        self.assertIn("to (a contact name)", self.by_id["compose.email"].text)
-        self.assertIn("to (an email address)", self.by_id["compose.email.address"].text)
-        self.assertTrue(all("@" in e for e in self.by_id["compose.email.address"].examples))
+    def test_slots_come_from_the_phrases_in_order(self):
+        lexicon = parse(
+            "[words thing]\nmilk | eggs\n[intent list.add]\n0.9 add {item=<thing>} to {list}\n"
+            "0.9 put {count=\\d{1,3}} {item} on {list}\n[card list.add]\nsays: Add\nslot count: number\nexample: add {item}"
+        )
+        self.assertEqual("slots: item (text), list (text), count (number)", built_in(lexicon)[0].text.split("\n")[2])
 
     def test_a_kind_can_be_swapped_for_a_negative(self):
         timer = self.by_id["command.timer"]
-        self.assertIn("slots: subject (a time)", timer.with_kind("subject", "a time").text)
-        self.assertEqual(timer.examples, timer.with_kind("subject", "a time").examples)
-
-    def test_fields_that_would_break_the_format_are_refused(self):
-        with self.assertRaises(ValueError):
-            format_card("x", "says", (), ("a | b",))
-        with self.assertRaises(ValueError):
-            format_card("x", "two\nlines", (), ())
-        self.assertEqual(Card("x", "X", (("a", "b"),), ("c",)).to_json()["slots"], [{"name": "a", "kind": "b"}])
-
-
-def _veya_strings(commit: str) -> dict[str, str] | None:
-    """English strings per `module name` at [commit] of ../Veya, or None without that checkout."""
-    checkout = ROOT / tomllib.loads((ROOT / "veya.toml").read_text(encoding="utf-8"))["veya"]["local_checkout"]
-    out: dict[str, str] = {}
-    for module in ("platform/android", "capabilities", "platform/binder"):
-        shown = subprocess.run(
-            ["git", "-C", str(checkout), "show", f"{commit}:{module}/src/main/res/values/strings.xml"],
-            capture_output=True,
-            text=True,
-        )
-        if shown.returncode != 0:
-            return None
-        for name, value in re.findall(r'<string name="([^"]+)">([^<]*)</string>', shown.stdout):
-            out[f"{module} {name}"] = html.unescape(value).replace("\\'", "'")
-    return out
-
-
-class DisplayNamesTest(unittest.TestCase):
-    def test_says_is_veyas_display_name_at_the_pinned_commit(self):
-        commit = tomllib.loads((ROOT / "veya.toml").read_text(encoding="utf-8"))["veya"]["commit"]
-        strings = _veya_strings(commit)
-        if strings is None:
-            self.skipTest("no Veya checkout with the pinned commit")
-        for action, (says, resource) in SAYS.items():
-            self.assertEqual(strings.get(resource), says, action)
+        self.assertIn("slots: subject (time)", timer.with_kind("subject", "time").text)
+        self.assertEqual(timer.examples, timer.with_kind("subject", "time").examples)
 
 
 if __name__ == "__main__":
