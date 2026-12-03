@@ -108,7 +108,7 @@ def contrastive(logits: torch.Tensor, gold: torch.Tensor) -> torch.Tensor:
 
 
 class Trainer:
-    def __init__(self, s: Settings, data: Data, out: Path):
+    def __init__(self, s: Settings, data: Data, out: Path, init: Path | None = None):
         self.s = s
         self.data = data
         self.out = out
@@ -132,14 +132,20 @@ class Trainer:
         names = sorted({slot["name"] for c in data.cards for slot in c["slots"]})
         self.tags = bio_tags(names)
 
-        corpus = [r["text"] for r in train] + list(self.cards.values())
-        corpus += [self.broad_cards.card(a) for a in self.broad_cards.actions]
-        self.tok = encoder.train_tokenizer(corpus, s.vocab)
-        config = Config(
-            vocab=self.tok.get_vocab_size(), dim=s.dim, layers=s.layers, heads=s.heads, ff=s.ff, tags=len(self.tags)
-        )
-        self.model = DualEncoder(config)
-        self.log: dict = {"settings": asdict(self.s), "stages": {}}
+        self.init = init
+        if init is not None:  # continue from a saved model (e.g. another run's stage1/), with its tokenizer
+            self.model, self.tok, tags = encoder.load(init)
+            if tags != self.tags:
+                raise ValueError(f"{init} was trained with other slot tags")
+        else:
+            corpus = [r["text"] for r in train] + list(self.cards.values())
+            corpus += [self.broad_cards.card(a) for a in self.broad_cards.actions]
+            self.tok = encoder.train_tokenizer(corpus, s.vocab)
+            config = Config(
+                vocab=self.tok.get_vocab_size(), dim=s.dim, layers=s.layers, heads=s.heads, ff=s.ff, tags=len(self.tags)
+            )
+            self.model = DualEncoder(config)
+        self.log: dict = {"settings": asdict(self.s), "init": str(init) if init else None, "stages": {}}
 
     # --- batches -------------------------------------------------------------------------------
 
@@ -241,8 +247,9 @@ class Trainer:
         veya = Sampler(self.veya_rows, lambda r: r["action"], s.sampling_power, self.rng)
         hard = Sampler(self.negatives, lambda r: (r["kind"], r["action"]), s.sampling_power, self.rng)
 
-        self.run_stage("stage1", s.stage1_steps, s.lr1, self.broad_step)
-        encoder.save(self.model, self.tok, self.tags, self.out / "stage1")
+        if s.stage1_steps:
+            self.run_stage("stage1", s.stage1_steps, s.lr1, self.broad_step)
+            encoder.save(self.model, self.tok, self.tags, self.out / "stage1")
 
         half = s.batch // 2
         self.run_stage("stage2", s.stage2_steps, s.lr2, lambda: self.veya_step(veya.draw(half), 0.0, hard.draw(half)))
@@ -278,12 +285,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--data", type=Path, default=GENERATED)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--init", type=Path, help="start from this saved model (skip stage 1 with --stage1-steps 0)")
     for field, default in asdict(Settings()).items():
         parser.add_argument("--" + field.replace("_", "-"), type=type(default), default=default)
     args = parser.parse_args(argv)
     settings = Settings(**{k: getattr(args, k) for k in asdict(Settings())})
     args.out.mkdir(parents=True, exist_ok=True)
-    trainer = Trainer(settings, Data.load(args.data), args.out)
+    trainer = Trainer(settings, Data.load(args.data), args.out, args.init)
     trainer.train()
     (args.out / "train.json").write_text(json.dumps(trainer.summary(), indent=2) + "\n", encoding="utf-8")
     return 0

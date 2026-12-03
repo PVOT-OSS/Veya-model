@@ -255,8 +255,12 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
     }
 
     result["forgetting"] = {"final": broad_accuracy(scorer, data)}
-    if (run / "stage1" / "model.pt").exists():
-        result["forgetting"]["after_stage1"] = broad_accuracy(Scorer(run / "stage1", threads), data)
+    baseline = run / "stage1"
+    if not (baseline / "model.pt").exists() and (run / "train.json").exists():
+        init = json.loads((run / "train.json").read_text(encoding="utf-8")).get("init")
+        baseline = Path(init) if init else baseline
+    if (baseline / "model.pt").exists():
+        result["forgetting"]["after_stage1"] = broad_accuracy(Scorer(baseline, threads), data)
         result["forgetting"]["drop_points"] = round(
             result["forgetting"]["after_stage1"]["top1"] - result["forgetting"]["final"]["top1"], 2)
     return result
