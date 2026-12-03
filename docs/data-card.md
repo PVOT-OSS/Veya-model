@@ -129,6 +129,16 @@ From Veya's lexicon only (`veya_model/negatives.py`): `confusable` (other action
 
 Most confusable pairs: `compose.email`→`math.convert` 294, `compose.reply`→`math.convert` 188, `summary.context`→`summary.text` 160, `search.phone`→`math.convert` 140, `summary.text`→`math.convert` 117, `command.text`→`command.text.contact` 80, `command.text`→`math.convert` 76, `command.map`→`search.phone` 62, `command.web`→`search.phone` 57, `command.event`→`math.convert` 50, `context.vocabulary`→`search.phone` 49, `command.map`→`math.convert` 43.
 
+## Ambiguous requests
+
+Requests where Veya's rules ask which of two actions the user means (`veya_model/ambiguity.py`): every phrase expanded with every action's slot values, kept when the matcher answers `ambiguous` and no unmirrored handler check could decide. Split by text, 40/30/30; used to fit and test the clarify margin.
+
+| Split | Rows | Actions offered |
+| --- | ---: | --- |
+| train | 30 | `app.open` / `settings.open` 30 |
+| validation | 23 | `app.open` / `settings.open` 22, `context.vocabulary` / `search.phone` 1 |
+| test | 23 | `app.open` / `device.battery` 3, `app.open` / `settings.open` 20 |
+
 ## Contamination
 
 Word n-gram overlap of each evaluation set with everything training sees (train rows, train hard negatives, examples on the cards of trained actions). `exact`: whole text in training; `overlap n`: shares an n-gram; `covered n`: every n-gram is in training (a row shorter than n is one n-gram).
@@ -165,4 +175,7 @@ Word n-gram overlap of each evaluation set with everything training sees (train 
 | `negatives_test.jsonl` | `75cd979b77be8fdac7851e60d1f0bed1b916ea249068d718d5e503c51100b5f4` |
 | `test_unseen.jsonl` | `b979a00cc55ab1bd5bc61be708ecbb8207d71444de7a546188114b0f25e453d9` |
 | `negatives_test_unseen.jsonl` | `34745f1b53526ca9280937e7594dc3966cb51cd6067a4d1b6c8ca98f9ce333b5` |
-| `report.json` | `5b4468a28752d4e86b25aace13967bfb2cf878b8b41c12764ca72e925a0b85d8` |
+| `ambiguous_train.jsonl` | `c8d6d65e3c56918bfe0eb05db6d63025ff3b7cbc69b2840efb4fe53ef8d0e8a9` |
+| `ambiguous_validation.jsonl` | `922dee3d1ec1042fda447b3446a93c24043eae30e0402c1cdd5a1e77d38f5489` |
+| `ambiguous_test.jsonl` | `dee7acfd36ff1f234b779bef38d3ab909fa02f952b45c34551e1469e5abb0f23` |
+| `report.json` | `6a611cd16991c92ec61553d03faacc570c0daa9f867e5a88df9d2d3977a1c139` |

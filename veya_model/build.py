@@ -14,6 +14,7 @@ Files (JSON Lines unless noted):
 | `cards.json` | every action card, `held_out` marking actions absent from training |
 | `<split>.jsonl` | `train`, `validation`, `test`, `test_unseen`: `{text, action, slots, source, origin, template}` |
 | `negatives_<split>.jsonl` | `{text, action, negative, kind[, card][, slots]}` |
+| `ambiguous_<split>.jsonl` | `train`, `validation`, `test`: `{text, actions}`, requests where Veya asks which of two actions (`ambiguity.py`) |
 | `report.json` | counts, mapping outcomes, cleaning, confusable pairs, contamination |
 | `data-card.md` | the data card (also written to `--card`) |
 | `SHA256SUMS` | checksums of the files above |
@@ -31,7 +32,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from veya_model import external
+from veya_model import ambiguity, external
+from veya_model.ambiguity import Ambiguous
 from veya_model.cards import NONE, Card, card_action, cards
 from veya_model.contamination import DEFAULT_N, Index, Overlap, measure
 from veya_model.dataset import (
@@ -72,6 +74,7 @@ class Build:
     confusion: Counter
     contamination: dict[tuple[str, str], Overlap]
     expander_report: dict = field(default_factory=dict)
+    ambiguous: list[Ambiguous] = field(default_factory=list)
 
 
 def card_templates(built: Iterable[Card]) -> set[tuple[str, str]]:
@@ -146,6 +149,8 @@ def build(
             contamination[(split, source)] = measure(index, (r.text for r in members if r.source == source))
         contamination[(split, "negatives")] = measure(index, (n.text for n in made[split] if n.kind == "near_miss"))
 
+    asked = ambiguity.build(seed, exclude={r.text: r.split for r in rows})
+
     return Build(
         seed,
         per_phrase,
@@ -163,6 +168,7 @@ def build(
             "dropped": sum(gen.report.dropped.values()),
             "repeats": sum(gen.report.repeats.values()),
         },
+        asked,
     )
 
 
@@ -200,6 +206,10 @@ def report(b: Build) -> dict:
             for name, c in b.mapping.items()
         },
         "confusable": [{"action": a, "other": o, "count": n} for (a, o), n in sorted(b.confusion.items())],
+        "ambiguous": {
+            split: dict(sorted(Counter("+".join(a.actions) for a in b.ambiguous if a.split == split).items()))
+            for split in ambiguity.SHARES
+        },
         "contamination": {f"{split}/{src}": o.to_json() for (split, src), o in b.contamination.items()},
     }
 
@@ -312,6 +322,21 @@ def data_card(b: Build, sums: Mapping[str, str], root: Path = ROOT) -> str:
         lines.append(f"| {split} | " + " | ".join(str(kinds[k]) for k in KINDS) + " |")
     top_pairs = sorted(b.confusion.items(), key=lambda x: (-x[1], x[0]))[:12]
     lines += ["", "Most confusable pairs: " + ", ".join(f"`{a}`→`{o}` {n}" for (a, o), n in top_pairs) + "."]
+    lines += [
+        "",
+        "## Ambiguous requests",
+        "",
+        "Requests where Veya's rules ask which of two actions the user means (`veya_model/ambiguity.py`): every "
+        "phrase expanded with every action's slot values, kept when the matcher answers `ambiguous` and no "
+        "unmirrored handler check could decide. Split by text, 40/30/30; used to fit and test the clarify margin.",
+        "",
+        "| Split | Rows | Actions offered |",
+        "| --- | ---: | --- |",
+    ]
+    for split in ambiguity.SHARES:
+        members = [a for a in b.ambiguous if a.split == split]
+        offered = Counter(" / ".join(f"`{x}`" for x in a.actions) for a in members)
+        lines.append(f"| {split} | {len(members)} | " + ", ".join(f"{k} {n}" for k, n in sorted(offered.items())) + " |")
     ns = DEFAULT_N
     lines += [
         "",
@@ -344,6 +369,8 @@ def write(b: Build, out: Path, card: Path | None = None) -> dict[str, str]:
     for split in SPLITS:
         files[f"{split}.jsonl"] = _jsonl(r.to_json() for r in b.rows if r.split == split)
         files[f"negatives_{split}.jsonl"] = _jsonl(n.to_json() for n in b.negatives[split])
+    for split in ambiguity.SHARES:
+        files[f"ambiguous_{split}.jsonl"] = _jsonl(a.to_json() for a in b.ambiguous if a.split == split)
     files["report.json"] = json.dumps(report(b), ensure_ascii=False, indent=1, sort_keys=True) + "\n"
     sums = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in files.items()}
     files["data-card.md"] = data_card(b, sums)

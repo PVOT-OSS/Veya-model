@@ -49,7 +49,8 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(
             {"cards.json", "report.json", "data-card.md"}
             | {f"{s}.jsonl" for s in SPLITS}
-            | {f"negatives_{s}.jsonl" for s in SPLITS},
+            | {f"negatives_{s}.jsonl" for s in SPLITS}
+            | {f"ambiguous_{s}.jsonl" for s in ("train", "validation", "test")},
             set(sums),
         )
         for name, digest in sums.items():
