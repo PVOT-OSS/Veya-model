@@ -49,6 +49,7 @@ DEVICE_INTENTS = (
     "device.torch.on",
     "device.torch.off",
     "app.open",
+    "device.find",
     "settings.open",
     "time.now",
     "date.today",
@@ -483,7 +484,7 @@ HANDLER_CHECKS = (
     ),
     HandlerCheck(
         "compose.email.address",
-        "to must start with an email address",
+        "to must start with an email address or a digit or + (a number, answered with how to text it)",
         "yes",
         "EmailCommand.kt (address instance), Addresses.starts",
     ),
@@ -751,10 +752,9 @@ class Matcher:
         if match.intent == "compose.message":
             return to is None or not _number_like(to)
         if match.intent in ("compose.email", "compose.email.address"):
+            # The address instance takes typed addresses and numbers (it answers how to text a number).
             address = match.intent == "compose.email.address"
-            if address != (to is not None and starts_with_address(to)):
-                return False
-            return address or to is None or not _number_like(to)
+            return address == (to is not None and (starts_with_address(to) or _number_like(to)))
         if match.intent == "math.convert":
             source, target = match.slots.get("source"), match.slots.get("target")
             return source is not None and target is not None and self._units.convertible(source, target)

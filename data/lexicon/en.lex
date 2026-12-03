@@ -191,6 +191,14 @@ flashlight | flash light | torch
 0.95 what (phone|device) is this
 0.9 ((what|which) )?android version( is this| am i on| do i have)?
 
+[words device.find.app]   # app names that locate, ring or lock a lost phone
+find hub | find my device | find my mobile | find my phone
+
+[intent device.find]   # opens one of those apps; never a search of this phone for "phone"
+0.95 (find|locate|track)( my)? (phone|device|mobile)
+0.95 (where is|where's) my (phone|device|mobile)
+0.9 (i )?(lost|can't find|cannot find) my (phone|device|mobile)
+
 [intent time.now]
 0.95 what time is it( now| right now)?
 0.95 ((what's|what is|tell me) )?(the )?(current )?time( now| right now)?
@@ -200,8 +208,9 @@ flashlight | flash light | torch
 0.95 what day is (it|today)( today)?
 0.9 what's today
 
-[intent app.open]
-0.8 (open|launch|start|run)( the)?( {app})?( app)?
+[intent app.open]   # "start" sits lower so "start the torch" and "start an email …" keep theirs
+0.8 (open|launch|run)( the)?( {app})?( app)?
+0.7 start( the)?( {app})?( app)?
 
 # ---------------------------------------------------------------------------------------------
 # Settings pages
@@ -278,9 +287,9 @@ in | on | with | using | via | through
 1 <command.app.link> (?:the )?{app=.+?}(?: app)?
 
 [intent command.timer]
-0.95 (set|start|create|make|put)( me)?( a| an)? timer   # first: equal confidence keeps the earlier phrase
-0.95 (set|start|create|make|put)( me)?( a| an)? timer( for)? {subject}
-0.95 (set|start|create|make|put)( me)?( a| an)? {subject} timer
+0.95 (set|start|create|make|add|put)( me)?( a| an)? timer   # first: equal confidence keeps the earlier phrase
+0.95 (set|start|create|make|add|put)( me)?( a| an)? timer( for)? {subject}
+0.95 (set|start|create|make|add|put)( me)?( a| an)? {subject} timer
 0.9 timer( for)? {subject}
 0.9 {subject} timer
 0.9 count ?down( from)? {subject}
@@ -330,21 +339,28 @@ in | on | with | using | via | through
 0.95 (record|take|shoot|film|capture|make)( me)?( a| some)? (video|videos|clip)( {subject})?
 
 [intent command.audio]
-0.95 record( some| an| a| my)? (audio|sound|voice|voice note|voice memo|voice recording|memo)( {subject})?
+0.95 record( some| an| a| my)? (voice recording|voice memo|voice note|audio|sound|voice|memo)( {subject})?   # longest first
 0.92 start( a| an)?( voice| audio| sound)? recording( {subject})?
 
 [intent command.event]
 0.95 (add|create|schedule|make|new)( an| a)? (event|meeting|appointment)( to (my |the )?calendar)?
 0.95 (add|put|schedule|create|make)( an| a)?( event| meeting| appointment)?( called| named| for)? {subject} (to|in|on|into) (my |the )?calendar
 0.9 (add|schedule|create|make|plan|book)( an| a)? (event|meeting|appointment)( called| named| for)? {subject}
-0.85 (add|schedule|plan|book) {subject}
+0.85 (add|schedule|plan|book) (?!(?:an? |the |my )?<event.not.title>\b){subject}
+
+[words event.not.title]   # "add an alarm for 7am" is an alarm, not an event called "an alarm"
+alarm | alarms | timer | timers
 
 [intent command.call]
-0.95 (call|dial)( a number| someone)?
+0.95 (call|dial)( a number| someone| somebody| anyone| anybody| a contact)?
 0.95 (call|dial|ring|phone) {subject=\+?[\d(][\d ()-]*\d(?: .+)?}
 
+[words call.not.contact]   # "call someone" asks who; "phone battery left" is about the phone
+someone | somebody | anyone | anybody | a number | a contact | number | contact
+battery | info | information | details | settings | storage | version
+
 [intent command.call.contact]   # a name, not a number: needs the phone's contacts
-0.9 (call|ring|phone|dial) {subject}
+0.9 (call|ring|phone|dial) (?!<call.not.contact>\b){subject}
 
 [intent command.text.contact]
 0.9 (text|message|sms)( to)? {subject}
@@ -689,7 +705,7 @@ veya | there | buddy | friend
 
 [intent talk.help]   # "can you" is a filler, so "what can you do" arrives as "what do"
 0.95 (help|help me|what do|what can you do|what do you do|what can i (ask|say)|how do (you|i) (work|use you|use this))
-0.95 (show me )?(what|which) (commands|things) (can|do) (you|i) (do|use|say)
+0.95 (show me )?(what|which) (commands|things)( (can|do) (you|i))? (do|use|say)
 
 [intent talk.wellbeing]
 0.95 (how are you|how're you|how are you doing|how's it going|how is it going|you ok|you good)( <talk.name>)?
@@ -726,7 +742,7 @@ calendar | events | agenda | schedule
 0.8 (search|look in|find in) (my )?{app=(?!for )[\p{L}\p{N} ]+?} for {query=.+}
 0.8 (search for|search|find|look up|look for) (<search.article> )?{query=.+?} in (my |the )?{app=[\p{L}\p{N} ]+?}( app)?
 0.8 (search for|search|find|look up|look for)
-0.75 (search|find|look up)( for)? (<search.article> )?{query}( in my apps)?
+0.75 (search|find|look up)( for)? (<search.article> )?{query}
 
 # ---- Summaries: pasted text, or what connected apps share
 
@@ -753,10 +769,18 @@ mr | mrs | ms | dr | prof | sr | jr | st | vs | etc | e.g | i.e | approx | fig |
 [words summary.verb]
 summarize | summarise | sum up | tl;dr | tldr | recap | condense
 
+[words summary.kind]   # "condense this article: …": what the pasted text is, not part of it
+article | text | passage | paragraph | story | essay | document | page | post | thread | email
+message | note | report | letter
+
 [intent summary.text]   # the text follows; bare phrases first so they ask for it
 # "the gist of" is one group so that "the" and "of" alone don't make a request look close
 0.8 <summary.verb>(?: (?:this|that|it|the following|for me))*
+0.8 <summary.verb>(?: for me)? (?:this|that|the) <summary.kind>(?: for me)?
 0.8 (?:give me |what's |what is |tell me )?(?:the gist|the short version|the summary)(?: of(?: (?:this|that|it|the following))?)?
+# a kind word only before a colon, so pasted text that starts with "Article …" keeps it
+0.8 <summary.verb>(?: for me)?(?: (?:this|that|the))? <summary.kind>(?: for me)?: {text=.+}
+0.8 (?:give me |what's |what is |tell me )?(?:the gist of|the short version of|the summary of)(?: (?:this|that|the))? <summary.kind>: {text=.+}
 # one request word at most, so pasted text that starts with "This …" keeps it
 0.8 <summary.verb>(?: for me)?(?: (?:this|that|the following))?(?: for me)?:? {text=.+}
 0.8 (?:give me |what's |what is |tell me )?(?:the gist of|the short version of|the summary of)(?: (?:this|that|the following))?:? {text=.+}
@@ -779,14 +803,15 @@ summarize | summarise | sum up | tl;dr | tldr | recap | condense
 saying | that says | to say | that
 
 [intent compose.email]   # {to} is a contact's name or an address; "email from sam" is a search
-0.95 (?:email|e-mail)
+# "about lunch to say hi" says what to write, not to whom
+0.95 (?:email|e-mail|mail)
 0.95 (?:email|e-mail|mail)(?: to)? (?!(?:to|from|about|regarding|re) ){to}(?: (?:about|regarding|re) {about})?(?: (?:saying|that says|to say|that):? {body})?
-0.9 (?:email|e-mail|mail) (?:about|regarding) {about} to {to}
-0.9 (?:email|e-mail|mail) (?:about|regarding) {about}(?: (?:saying|that says|to say|that):? {body})?
+0.9 (?:email|e-mail|mail) (?:about|regarding|re) {about} (?!<compose.body.lead>\b)to {to}
+0.9 (?:email|e-mail|mail) (?:about|regarding|re) {about}(?: (?:saying|that says|to say|that):? {body})?
 0.95 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)?
 0.95 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? to {to}(?: (?:about|regarding|re) {about})?(?: (?:saying|that says|to say|that):? {body})?
-0.9 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? (?:about|regarding) {about} to {to}
-0.9 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? (?:about|regarding) {about}(?: (?:saying|that says|to say|that):? {body})?
+0.9 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? (?:about|regarding|re) {about} (?!<compose.body.lead>\b)to {to}
+0.9 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? (?:about|regarding|re) {about}(?: (?:saying|that says|to say|that):? {body})?
 
 [intent compose.message]   # a contact's name; asks for the words when they are missing
 0.95 (?:draft|compose|write|prepare)(?: me)?(?: an?| the)? (?:text|message|sms|text message)
@@ -796,11 +821,20 @@ saying | that says | to say | that
 0.95 (?:draft|compose|write|prepare)(?: me)?(?: an?| the)? (?:text|message|sms|text message) (?:to|for) {number=\+?[\d(][\d ()-]*\d}(?:(?: saying| that says| to say| that)?:? {subject})?
 
 [intent compose.reply]   # {to} is who sent the message, as the connected apps name them
+# {body} is a reply the user already worded: "reply to sam saying ok"
 0.95 (?:reply|respond|answer|write back)
+0.95 (?:reply|respond|answer|write back) to {to} <compose.body.lead>:? {body}
 0.95 (?:reply|respond|answer|write back) to {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
 0.95 (?:what should|what can|what do|how should|how do|how can) i (?:reply|respond|answer|say|write|text)(?: back)? to {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
 0.95 (?:suggest|give me|help me with|help me write)(?: a| an| some)? (?:reply|replies|response|responses|answer|answers) (?:to|for) {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
 0.9 help me (?:reply|respond|answer) to {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
+0.9 (?:reply|respond|answer) (?!(?:to|<reply.not.person>)\b)(?=\p{L}){to} <compose.body.lead>:? {body}
+0.9 (?:reply|respond|answer) (?!(?:to|<reply.not.person>)\b)(?=\p{L}){to}
+
+[words reply.not.person]   # "answer the call", "reply all": what follows isn't who wrote
+the | a | an | my | this | that | it | me | all | everyone | back | with | yes | no
+call | calls | phone | question | questions | email | emails | message | messages | text | texts
+what | who | whom | why | how | when | where | which   # "answer what is 2 plus 2" is a question
 
 # Cues in a message that pick the suggested replies when no on-device writer is loaded.
 [words reply.cue.question.mark]   # anywhere in the message
@@ -815,3 +849,285 @@ sorry | apologies | my bad | i apologise | i apologize
 tonight | tomorrow | today | later | this evening | this weekend | weekend | meet | meet up | dinner | lunch | breakfast | coffee | drinks | party | movie | o'clock | free | plans | come over
 [words reply.cue.greeting]   # at the start of the message
 hi | hey | hello | good morning | good evening | morning | yo
+
+# ---------------------------------------------------------------------------------------------
+# Action cards: how each built-in action reads to the on-device model. `says` is its name,
+# `slot <name>: <kind>` the kind of one of its phrases' slots (text when not given), `example` a
+# request that means it, with `{slot}` where a slot's value goes. Kinds: text, number, duration,
+# time, date, person, place.
+# ---------------------------------------------------------------------------------------------
+
+[card device.battery]
+says: Check the battery
+example: what's my battery level
+example: how much battery is left
+example: battery percentage
+
+[card device.torch.on]
+says: Turn on the flashlight
+example: turn on the flashlight
+example: torch on
+example: switch on the torch
+
+[card device.torch.off]
+says: Turn off the flashlight
+example: turn off the flashlight
+example: torch off
+example: switch the flashlight off
+
+[card device.info]
+says: Show device info
+example: show my phone info
+example: which android version is this
+example: what phone is this
+
+[card device.find]
+says: Find my phone
+example: find my phone
+example: where is my phone
+example: i lost my phone
+
+[card time.now]
+says: Tell the time
+example: what time is it
+example: what's the time
+example: current time
+
+[card date.today]
+says: Tell today's date
+example: what's the date today
+example: what day is it
+example: today's date
+
+[card app.open]
+says: Open an app
+example: open {app}
+example: launch the {app} app
+example: start {app}
+
+[card settings.open]
+says: Open a settings page
+example: open {page} settings
+example: go to {page}
+example: open settings
+
+[card context.vocabulary]
+says: Look up something in your apps
+example: show my {flag} {type}
+example: {type} from {subject}
+example: search my {type} for {subject}
+example: {type} in {app}
+
+[card command.timer]
+says: Set a timer
+slot subject: duration
+example: set a timer for {subject}
+example: {subject} timer
+example: count down from {subject}
+
+[card command.alarm]
+says: Set an alarm
+slot subject: time
+example: set an alarm for {subject}
+example: wake me up at {subject}
+example: alarm at {subject}
+
+[card command.alarms]
+says: Show alarms
+slot subject: date
+example: show my alarms
+example: what alarms do i have
+example: show my alarms {subject}
+
+[card command.map]
+says: Find a place on the map
+slot subject: place
+example: navigate to {subject}
+example: directions to {subject}
+example: show {subject} on the map
+
+[card command.web]
+says: Search the web
+example: search the web for {subject}
+example: google {subject}
+example: look up {subject} online
+
+[card command.play]
+says: Play music
+example: play {subject}
+example: listen to {subject}
+example: play something
+
+[card command.link]
+says: Open a website
+example: open {subject}
+example: go to {subject}
+example: open a website
+
+[card command.photo]
+says: Take a photo
+example: take a photo
+example: take a selfie
+example: snap a picture {subject}
+
+[card command.video]
+says: Record a video
+example: record a video
+example: film a clip
+example: record a video {subject}
+
+[card command.audio]
+says: Record audio
+example: record a voice note
+example: start recording
+example: record audio {subject}
+
+[card command.event]
+says: Add a calendar event
+example: add an event
+example: add {subject} to my calendar
+example: schedule a meeting {subject}
+
+[card command.call]
+says: Call a number
+slot subject: number
+example: call {subject}
+example: dial {subject}
+example: call a number
+
+[card command.call.contact]
+says: Call a contact
+slot subject: person
+example: call {subject}
+example: ring {subject}
+example: phone {subject}
+
+[card command.text.contact]
+says: Text a contact
+slot subject: person
+example: text {subject}
+example: message {subject}
+example: send a text to {subject}
+
+[card command.text]
+says: Text a number
+slot number: number
+example: text {number} {subject}
+example: send a text to {number} saying {subject}
+example: draft a text to {number} saying {subject}
+
+[card math.calculate]
+says: Calculate
+example: what's {subject}
+example: calculate {subject}
+example: how much is {subject}
+
+[card math.convert]
+says: Convert units
+example: convert {source} to {target}
+example: how many {target} in {source}
+example: {source} in {target}
+
+[card date.until]
+says: Count the days until a date
+slot subject: date
+example: how many days until {subject}
+example: how long until {subject}
+example: days until {subject}
+
+[card date.which]
+says: Find the day of a date
+slot subject: date
+example: what day is {subject}
+example: when is {subject}
+example: what date will it be {subject}
+
+[card calendar.next]
+says: Show your next event
+example: what's my next meeting
+example: next appointment
+example: what's next on my calendar
+
+[card calendar.day]
+says: Show your calendar for a day
+slot subject: date
+example: what's on my calendar {subject}
+example: what do i have {subject}
+example: am i free {subject}
+
+[card talk.greeting]
+says: Say hello
+example: hi
+example: hello veya
+example: good morning
+
+[card talk.thanks]
+says: Say thanks
+example: thanks
+example: thank you so much
+example: perfect
+
+[card talk.identity]
+says: Say who Veya is
+example: who are you
+example: what's your name
+example: who made you
+
+[card talk.help]
+says: Show what Veya can do
+example: help
+example: what can i ask
+example: how do i use this
+
+[card talk.wellbeing]
+says: Ask how Veya is
+example: how are you
+example: how's it going
+example: you good
+
+[card talk.goodbye]
+says: Say goodbye
+example: bye
+example: good night
+example: see you
+
+[card search.phone]
+says: Search your phone
+example: search my phone for {query}
+example: find {query} in my {app}
+example: look up {query} on my phone
+
+[card summary.text]
+says: Summarize text
+example: summarize {text}
+example: tl;dr {text}
+example: give me the gist of this: {text}
+
+[card summary.context]
+says: Summarize what your apps share
+example: summarize my {flag} {type}
+example: summarize {type} from {subject}
+example: give me the gist of my {type}
+
+[card compose.email]
+says: Write an email
+slot to: person
+example: email {to} about {about}
+example: write an email to {to} saying {body}
+example: draft an email about {about}
+
+[card compose.message]
+says: Draft a text
+slot to: person
+example: draft a text to {to}
+example: compose a message to {to} saying {body}
+example: write a text for {to}
+
+[card compose.reply]
+says: Suggest replies
+slot to: person
+slot body: text
+example: reply to {to}
+example: reply to {to} saying {body}
+example: what should i reply to {to}
+example: suggest some replies for {to}

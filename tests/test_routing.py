@@ -130,6 +130,12 @@ ROWS = {
             Row("bye", "talk.goodbye", "D answersSmallTalk"),
             Row("hi can you tell me a joke about cats", None, "D answersSmallTalk"),
             Row("hello", "talk.greeting", "D answersSmallTalk"),
+            Row("what commands can you use", "talk.help", "D routesCommonCommands"),
+            Row("which things can I say", "talk.help", "D routesCommonCommands"),
+            *(
+                Row(text, "device.find", "D findMyPhoneOpensAFinderAppOrSaysThereIsNone")
+                for text in ("find my phone", "where's my phone", "i lost my phone", "locate my device")
+            ),
         ],
     ),
     "C": (
@@ -293,6 +299,69 @@ ROWS = {
                 "C aMessageKeepsTheWordsAndPunctuationTheUserTyped",
             ),
             Row("emal sam lee", None, "C aNearMissSuggestsWritingAnEmailOrDraftingAText"),
+            Row("start an email about lunch to sam", "compose.email", "C startingSomethingThatIsACommandIsNotOpeningAnApp"),
+            Row("start the torch", "device.torch.on", "C startingSomethingThatIsACommandIsNotOpeningAnApp"),
+            Row("start camera", "app.open", "C startingSomethingThatIsACommandIsNotOpeningAnApp"),
+            Row(
+                "email about lunch to say hi",
+                "compose.email",
+                "C toSayAfterTheTopicIsTheTextNotTheRecipient",
+                slots={"about": "lunch", "body": "hi", "to": None},
+            ),
+            Row(
+                "write an email about lunch to say hi",
+                "compose.email",
+                "C toSayAfterTheTopicIsTheTextNotTheRecipient",
+                slots={"about": "lunch", "body": "hi", "to": None},
+            ),
+            Row("email about lunch to sam", "compose.email", "C toSayAfterTheTopicIsTheTextNotTheRecipient", slots={"to": "sam"}),
+            Row("email re lunch", "compose.email", "C reStartsTheTopicAndMailAloneAsksWhoToEmail", slots={"about": "lunch", "to": None}),
+            Row(
+                "email re lunch to sam",
+                "compose.email",
+                "C reStartsTheTopicAndMailAloneAsksWhoToEmail",
+                slots={"about": "lunch", "to": "sam"},
+            ),
+            Row("mail", "compose.email", "C reStartsTheTopicAndMailAloneAsksWhoToEmail", slots={"to": None}),
+            *(
+                Row(text, "compose.email.address", "C emailingANumberSaysHowToTextItInstead")
+                for text in ("email 555 0100", "draft an email to 555 0100", "email +1 555 0100 about lunch")
+            ),
+            *(
+                Row(text, "command.audio", "C aVoiceMemoIsOneThingToRecord", slots={"subject": None})
+                for text in ("record a voice memo", "record a voice note", "record a voice recording")
+            ),
+            *(
+                Row(text, "command.call", "C callingSomeoneAsksWhoAndPhoneQuestionsAreNotCalls", slots={"subject": None})
+                for text in ("call someone", "dial a number", "call anyone", "dial anybody")
+            ),
+            Row("phone battery left", "device.battery", "C callingSomeoneAsksWhoAndPhoneQuestionsAreNotCalls"),
+            Row("phone info", "device.info", "C callingSomeoneAsksWhoAndPhoneQuestionsAreNotCalls"),
+            Row("call sam", "command.call.contact", "C callingSomeoneAsksWhoAndPhoneQuestionsAreNotCalls"),
+            Row("phone mom", "command.call.contact", "C callingSomeoneAsksWhoAndPhoneQuestionsAreNotCalls"),
+            Row("add an alarm for 7am", "command.alarm", "C addingAnAlarmIsAnAlarmAndScheduleTomorrowShowsTheDay"),
+            Row("add alarm at 6:30", "command.alarm", "C addingAnAlarmIsAnAlarmAndScheduleTomorrowShowsTheDay"),
+            Row("add an alarm", "command.alarm", "C addingAnAlarmIsAnAlarmAndScheduleTomorrowShowsTheDay"),
+            Row(
+                "schedule tomorrow",
+                "calendar.day",
+                "C addingAnAlarmIsAnAlarmAndScheduleTomorrowShowsTheDay",
+                veto=("command.event",),  # no time to split off the title
+            ),
+            Row(
+                "schedule dinner tomorrow at 8pm",
+                "command.event",
+                "C addingAnAlarmIsAnAlarmAndScheduleTomorrowShowsTheDay",
+                veto=("calendar.day",),  # "dinner tomorrow at 8pm" is not a day
+            ),
+            Row("add a timer for 5 minutes", "command.timer", "C addingATimerSetsATimer", slots={"subject": "5 minutes"}),
+            Row(
+                "add a 10 minute timer",
+                "command.timer",
+                "C addingATimerSetsATimer",
+                veto=("command.event",),  # "a 10 minute timer" has no time to split off
+            ),
+            Row("add a timer", "command.timer", "C addingATimerSetsATimer", slots={"subject": None}),
         ],
     ),
     "X": (
@@ -385,6 +454,7 @@ ROWS = {
                 "S myAppsIncludesWhatConnectedAppsShare",
                 slots={"query": "milk", "app": "apps"},
             ),
+            Row("find milk in my apps", "search.phone", "S inMyAppsNamesTheAppsPlace", slots={"query": "milk", "app": "apps"}),
         ],
     ),
     "M": (
@@ -415,6 +485,16 @@ ROWS = {
             Row("what is the capital of france", None, "M suggestsSummarizingWhenTheVerbIsMisspelled"),
             Row("summarize the meeting moved to friday", "summary.text", "M saysWhenThereIsNothingToCut"),
             Row("summarize my unread messages", "summary.text", "M respectsGrantsAndSensitivity"),  # app turned off
+            *(
+                Row(text, "summary.text", "M whatThePastedTextIsIsNotPartOfIt", slots={"text": pasted})
+                for text, pasted in (
+                    ("condense this article: A. B. C.", "a. b. c"),
+                    ("Summarize the email: Lunch moved.", "lunch moved"),
+                    ("give me the gist of this report: We won.", "we won"),
+                    ("summarize: Article one was passed.", "article one was passed"),
+                )
+            ),
+            Row("summarize this article", "summary.text", "M whatThePastedTextIsIsNotPartOfIt", slots={"text": None}),
         ],
     ),
     "M connected": (
@@ -451,6 +531,41 @@ ROWS = {
             Row("reply to sam", "compose.reply", "Q offersRepliesToTheLatestMessageFromThatPerson"),
             Row("replly to sam", None, "Q aNearMissSuggestsReplying"),
             Row("reply to Bob", "compose.reply", "Q saysWhenThereIsNoMessage"),
+            Row(
+                "Reply to Sam saying OK, see you!",
+                "compose.reply",
+                "Q aReplyTheUserWordedIsTheOneOffered",
+                slots={"to": "sam", "body": "ok, see you"},
+            ),
+            Row(
+                "reply to sam that sounds good",
+                "compose.reply",
+                "Q aReplyTheUserWordedIsTheOneOffered",
+                slots={"to": "sam", "body": "sounds good"},
+            ),
+            Row("reply to Bob saying hi", "compose.reply", "Q aReplyTheUserWordedIsTheOneOffered", slots={"to": "bob", "body": "hi"}),
+            *(
+                Row(text, "compose.reply", "Q answeringSomeoneWithoutToIsAReplyButAnsweringACallIsNot", slots={"to": to})
+                for text, to in (("answer Sam", "sam"), ("respond to sam", "sam"), ("reply Sam Lee", "sam lee"))
+            ),
+            Row(
+                "answer mom saying on my way",
+                "compose.reply",
+                "Q answeringSomeoneWithoutToIsAReplyButAnsweringACallIsNot",
+                slots={"to": "mom", "body": "on my way"},
+            ),
+            *(
+                Row(text, None, "Q answeringSomeoneWithoutToIsAReplyButAnsweringACallIsNot")
+                for text in (
+                    "answer the call",
+                    "reply all",
+                    "answer my messages",
+                    "answer 42",
+                    "answer what is 2 plus 2",
+                    "answer who called",
+                )
+            ),
+            Row("reply to sam lee", "compose.reply", "Q theNewestMessageWinsAcrossAppsOverAnOlderWordierOne"),
         ],
     ),
 }  # fmt: skip

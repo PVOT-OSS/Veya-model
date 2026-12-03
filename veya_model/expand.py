@@ -94,7 +94,7 @@ class SlotValues:
         "compose.email": {"to": _NAMES, "about": _TOPICS, "body": _BODIES},
         "compose.email.address": {"to": _ADDRESSES, "about": _TOPICS, "body": _BODIES},
         "compose.message": {"to": _NAMES, "body": _BODIES},
-        "compose.reply": {"to": _NAMES},
+        "compose.reply": {"to": _NAMES, "body": _BODIES},
         # Pasted text: never starting with a word the request itself may end with ("this", "for me").
         "summary.text": {
             "text": (

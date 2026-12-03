@@ -125,6 +125,14 @@ class ExpandTest(unittest.TestCase):
             "email to sam about lunch", "email about lunch to sam", "send an email about the report", "email",
             "draft a text to mom saying i'm late", "compose a message to sam", "write a text to 555 0100 saying hi",
             "reply to sam", "what should i reply to sam's last message", "suggest some replies for mom",
+            "start the torch", "start camera", "start an email about lunch to sam", "email about lunch to say hi",
+            "reply to sam saying ok", "answer sam", "answer sam saying ok", "answer whitney", "respond to sam",
+            "email re lunch", "email re lunch to sam", "mail", "find milk in my apps", "find my phone",
+            "where's my phone", "i lost my phone", "email 555 0100", "draft an email to 555 0100",
+            "condense this article: we won", "summarize this article", "give me the gist of this report: we won",
+            "record a voice memo", "what commands use", "what commands can i use", "call someone", "dial a number",
+            "call anyone", "phone battery left", "phone info", "add an alarm for 7am", "add a timer for 5 minutes",
+            "add a 10 minute timer", "schedule tomorrow", "schedule dinner tomorrow at 8pm",
         ]  # fmt: skip
         matched = 0
         for phrases in m.phrases.values():

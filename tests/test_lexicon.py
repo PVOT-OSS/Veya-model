@@ -33,6 +33,16 @@ class LexiconTest(unittest.TestCase):
         self.assertEqual(0.9, lexicon.phrases["device.torch.on"][1].confidence)
         self.assertEqual("<light> on", lexicon.phrases["device.torch.on"][1].pattern)
 
+    def test_reads_cards(self):  # Lexicon.CardText; the first language with a card keeps it
+        lexicon = parse("[card a]\nsays: One\nslot subject: duration\nexample: set {subject}\nexample: go")
+        card = lexicon.cards["a"]
+        self.assertEqual(("One", {"subject": "duration"}, ["set {subject}", "go"]), (card.says, card.kinds, card.examples))
+        merged = parse("[card a]\nsays: Eins\nexample: eins").merge(lexicon)
+        self.assertEqual("Eins", merged.cards["a"].says)
+        for bad in ("[card a]\nsays: One\nshows: one", "[card a]\nsays:"):
+            with self.assertRaises(LexiconError):
+                parse(bad)
+
     def test_finds_slot_names(self):
         lexicon = parse(SAMPLE)
         self.assertEqual(["number", "subject"], lexicon.phrases["command.text"][0].slots)

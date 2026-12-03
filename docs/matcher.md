@@ -18,7 +18,7 @@ only be what Veya itself would answer. It mirrors these Kotlin files at the Veya
 | `intent-engine/…/IntentEngine.kt` | accept at ≥ 0.6; ambiguous when another intent is within 0.1 of the best; confidences and margins as 32-bit floats; ties ordered by handler registration (`app/…/AssistantModule.kt`: device handlers, capability commands, context handlers, phone search, quick replies) |
 | `SettingsPage.kt`, `PhoneSearchHandler.kt` | `<pages>` is every settings page's words, `<scopes>` every `search.source.<place>` list's words (apps, settings, contacts, calendar, connected), both built from the lexicon |
 | `VocabularyPhrases.kt` (`VocabularyHandler`, `SummarizeContextHandler`) | `<types>`/`<flags>` are supplied at runtime (`lists=`); intents whose lists are missing are skipped; the messages phrases join only when a type is a message word |
-| `EmailCommand.kt` | two handlers on compose.email's phrases: `compose.email` (a contact's name) and `compose.email.address` (a typed address) |
+| `EmailCommand.kt` | two handlers on compose.email's phrases: `compose.email` (a contact's name) and `compose.email.address` (a typed address, or a number, which it answers with how to text it) |
 
 ```python
 from veya_model.matcher import english
@@ -57,7 +57,7 @@ answer. `HANDLER_CHECKS` in the module lists them:
 | `summary.text` | never declines; the first matching phrase wins (all are 0.8, so this equals the most confident) | yes |
 | `compose.message` | `to` starts with a digit or `+` (left to `command.text`'s draft phrase) | yes |
 | `compose.email` | `to` is a typed address, or starts with a digit or `+` | yes |
-| `compose.email.address` | `to` is missing or doesn't start with an address (`Addresses.starts`) | yes |
+| `compose.email.address` | `to` is missing, or starts with neither an address (`Addresses.starts`) nor a digit or `+` | yes |
 | `search.phone`, `compose.reply` | never decline; a request without a query or recipient matches and Veya asks for it | nothing to mirror |
 
 Not a decline but worth knowing: commands with a required `subject` still match without one, and Veya
@@ -104,10 +104,10 @@ and slots. The recurring causes at the pinned commit:
   sentences like "what's 212 f to celsius" are also a 0.95 `math.calculate` match that Veya declines
   because it doesn't evaluate; `date.today` "what day is it" is also `date.which` with subject "it",
   which isn't a date.
-- **Phrases that overlap in Veya's lexicon** (listed for the maintainer in the sync reports): "start …"
-  phrases at 0.9 sit within the 0.1 margin of `app.open`'s 0.8 "(open|launch|start) {app}"; "phone …"
-  and "call/dial someone" are also `command.call.contact`; "schedule …" is both `calendar.day` and
-  `command.event`; "email about lunch to say hi" is read as `to` = "say hi" by the earlier 0.9 phrase.
+- **Phrases that overlap in Veya's lexicon** (listed for the maintainer in the sync reports): "schedule …"
+  is both `calendar.day` and `command.event` until Veya's unmirrored event check splits off a time. (Since
+  Veya f28887c, "start …" opens an app only at 0.7, "call someone" and "phone battery" are not contacts,
+  and "email about lunch to say hi" keeps "say hi" as the text.)
 - **A more confident phrase of the same intent captures more.** `search.phone`'s 0.75
   "…( in my apps)?" ending is always taken by the 0.85 phrase, which reads "apps" as a place; "record a
   voice memo" puts "memo" in `command.audio`'s subject.

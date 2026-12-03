@@ -45,6 +45,7 @@ SAYS: Mapping[str, tuple[str, str]] = {
     "device.torch.on": ("Turn on the flashlight", "platform/android intent_torch_on"),
     "device.torch.off": ("Turn off the flashlight", "platform/android intent_torch_off"),
     "app.open": ("Open an app", "platform/android intent_open_app"),
+    "device.find": ("Find a lost phone", "platform/android intent_find_device"),
     "settings.open": ("Open settings", "platform/android intent_open_settings"),
     "time.now": ("Current time", "platform/android intent_time"),
     "date.today": ("Today's date", "platform/android intent_date"),
@@ -134,7 +135,7 @@ SLOT_KINDS: Mapping[str, Mapping[str, str]] = {
     "summary.context": {"flag": _FLAG, "type": _TYPE, "subject": "a name or topic", "app": _APP},
     "summary.context.messages": {"flag": _FLAG, "subject": _CONTACT},
     "search.phone": {"query": "what to find", "app": "a place on the phone"},
-    "compose.reply": {"to": _CONTACT},
+    "compose.reply": {"to": _CONTACT, "body": _TEXT},
 }
 
 
