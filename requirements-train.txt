@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Training, evaluation and export (phase 2), CPU only. The data pipeline and the tests need only Python 3.12.
+# Install into .venv (README.md, "Training the prototype"). None of these is shipped in the app.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1+cpu            # BSD-3-Clause; the +cpu build has no CUDA (about 200 MB instead of several GB)
+tokenizers==0.23.3           # Apache-2.0; WordPiece trained on our training text
+numpy==2.5.5                 # BSD-3-Clause
+litert-torch==0.10.0         # Apache-2.0; PyTorch → .tflite (needs torch < 2.15)
+ai-edge-litert==2.3.0        # Apache-2.0; LiteRT interpreter, to check and time the .tflite files
+ai-edge-quantizer==0.10.1    # Apache-2.0; int8 weights
+litert-converter==0.5.0      # Apache-2.0
+onnx==1.23.2                 # Apache-2.0; the ONNX fallback export
+onnxruntime==1.32.0          # MIT

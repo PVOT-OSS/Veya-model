@@ -1,0 +1,198 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+"""The dual encoder (docs/architecture.md): one small transformer backbone shared by the request and the action
+encoder, a projection head for each, and a BIO slot tagger on the request side. Needs the training
+requirements (`requirements-train.txt`).
+
+The backbone is written with plain matrix operations (no fused attention), so that it exports to LiteRT and
+ONNX without special kernels.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Iterable, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+from tokenizers import Tokenizer, decoders, models, normalizers, pre_tokenizers, processors, trainers
+from torch import nn
+
+PAD, UNK, CLS, SEP = "[PAD]", "[UNK]", "[CLS]", "[SEP]"
+REQUEST_LENGTH = 64  # docs/contract.md: input_ids int32 [1, 64]
+CARD_LENGTH = 128  # docs/contract.md: cards are at most 128 tokens
+
+
+def train_tokenizer(texts: Iterable[str], vocab_size: int = 8000) -> Tokenizer:
+    """A lower-case WordPiece tokenizer trained only on the given (training) texts."""
+    tok = Tokenizer(models.WordPiece(unk_token=UNK))
+    tok.normalizer = normalizers.BertNormalizer(lowercase=True, strip_accents=False, clean_text=True)
+    tok.pre_tokenizer = pre_tokenizers.BertPreTokenizer()
+    tok.decoder = decoders.WordPiece()
+    trainer = trainers.WordPieceTrainer(vocab_size=vocab_size, min_frequency=2, special_tokens=[PAD, UNK, CLS, SEP])
+    tok.train_from_iterator(texts, trainer)
+    tok.post_processor = processors.TemplateProcessing(
+        single=f"{CLS} $A {SEP}", special_tokens=[(CLS, tok.token_to_id(CLS)), (SEP, tok.token_to_id(SEP))]
+    )
+    return tok
+
+
+def encode(tok: Tokenizer, texts: Sequence[str], length: int, pad_to_length: bool = False):
+    """(input_ids, attention_mask, offsets) as tensors, truncated to [length]; padded to the longest text
+    unless [pad_to_length]."""
+    batch = tok.encode_batch(list(texts))
+    longest = length if pad_to_length else min(length, max(len(e.ids) for e in batch))
+    ids = torch.zeros(len(batch), longest, dtype=torch.long)
+    mask = torch.zeros(len(batch), longest, dtype=torch.long)
+    offsets = []
+    for i, e in enumerate(batch):
+        n = min(len(e.ids), longest)
+        row = e.ids[:n]
+        if len(e.ids) > n:  # keep the closing [SEP]
+            row = row[:-1] + [e.ids[-1]]
+        ids[i, :n] = torch.tensor(row)
+        mask[i, :n] = 1
+        offs = list(e.offsets[:n]) + [(0, 0)] * (longest - n)
+        offs[n - 1] = (0, 0)  # [SEP], also when it replaced a truncated token
+        offsets.append(offs)
+    return ids, mask, offsets
+
+
+@dataclass
+class Config:
+    vocab: int = 8000
+    dim: int = 192
+    layers: int = 4
+    heads: int = 4
+    ff: int = 768
+    embedding: int = 256
+    tags: int = 1
+    max_length: int = CARD_LENGTH
+    dropout: float = 0.1
+
+    def save(self, path: Path) -> None:
+        path.write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: Path) -> Config:
+        return cls(**json.loads(path.read_text(encoding="utf-8")))
+
+
+def gelu(x: torch.Tensor) -> torch.Tensor:
+    """GELU, tanh form, spelled out: litert-torch 0.10 rejects F.gelu (it lowers to vhlo.fma) but not tanh."""
+    return 0.5 * x * (1.0 + torch.tanh(0.7978845608028654 * (x + 0.044715 * x * x * x)))
+
+
+class Block(nn.Module):
+    """Pre-norm transformer block: self-attention and a GELU feed-forward."""
+
+    def __init__(self, c: Config):
+        super().__init__()
+        self.heads = c.heads
+        self.norm1 = nn.LayerNorm(c.dim)
+        self.qkv = nn.Linear(c.dim, 3 * c.dim)
+        self.out = nn.Linear(c.dim, c.dim)
+        self.norm2 = nn.LayerNorm(c.dim)
+        self.up = nn.Linear(c.dim, c.ff)
+        self.down = nn.Linear(c.ff, c.dim)
+        self.drop = nn.Dropout(c.dropout)
+
+    def forward(self, x: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
+        b, n, d = x.shape
+        h = self.heads
+        q, k, v = self.qkv(self.norm1(x)).reshape(b, n, 3, h, d // h).permute(2, 0, 3, 1, 4)
+        att = torch.matmul(q, k.transpose(-1, -2)) * (1.0 / math.sqrt(d // h)) + bias
+        att = self.drop(torch.softmax(att, dim=-1))
+        y = torch.matmul(att, v).transpose(1, 2).reshape(b, n, d)
+        x = x + self.drop(self.out(y))
+        return x + self.drop(self.down(gelu(self.up(self.norm2(x)))))
+
+
+class Backbone(nn.Module):
+    def __init__(self, c: Config):
+        super().__init__()
+        self.tokens = nn.Embedding(c.vocab, c.dim)
+        self.positions = nn.Embedding(c.max_length, c.dim)
+        self.blocks = nn.ModuleList(Block(c) for _ in range(c.layers))
+        self.norm = nn.LayerNorm(c.dim)
+        self.drop = nn.Dropout(c.dropout)
+
+    def forward(self, ids: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        n = ids.shape[1]
+        positions = torch.arange(n, device=ids.device).unsqueeze(0)
+        x = self.drop(self.tokens(ids) + self.positions(positions))
+        bias = (1.0 - mask.to(x.dtype))[:, None, None, :] * -1e4
+        for block in self.blocks:
+            x = block(x, bias)
+        return self.norm(x)
+
+
+def mean_pool(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    m = mask.to(x.dtype).unsqueeze(-1)
+    return (x * m).sum(1) / m.sum(1).clamp(min=1.0)
+
+
+class DualEncoder(nn.Module):
+    def __init__(self, c: Config):
+        super().__init__()
+        self.config = c
+        self.backbone = Backbone(c)
+        self.request_head = nn.Linear(c.dim, c.embedding)
+        self.action_head = nn.Linear(c.dim, c.embedding)
+        self.slot_head = nn.Linear(c.dim, c.tags)
+        self.log_scale = nn.Parameter(torch.tensor(math.log(20.0)))
+
+    def request(self, ids, mask):
+        """(L2-normalised embedding [b, 256], slot logits [b, n, tags])."""
+        x = self.backbone(ids, mask)
+        emb = F.normalize(self.request_head(mean_pool(x, mask)), dim=-1)
+        return emb, self.slot_head(x)
+
+    def action(self, ids, mask):
+        x = self.backbone(ids, mask)
+        return F.normalize(self.action_head(mean_pool(x, mask)), dim=-1)
+
+    def scale(self) -> torch.Tensor:
+        return self.log_scale.exp().clamp(max=100.0)
+
+
+class RequestModel(nn.Module):
+    """The request encoder as exported: input_ids, attention_mask int32 [1, 64] → embedding, slot_logits."""
+
+    def __init__(self, model: DualEncoder):
+        super().__init__()
+        self.model = model
+
+    def forward(self, input_ids, attention_mask):
+        return self.model.request(input_ids.long(), attention_mask.long())
+
+
+class ActionModel(nn.Module):
+    """The action encoder as exported: input_ids, attention_mask int32 [1, 128] → embedding."""
+
+    def __init__(self, model: DualEncoder):
+        super().__init__()
+        self.model = model
+
+    def forward(self, input_ids, attention_mask):
+        return self.model.action(input_ids.long(), attention_mask.long())
+
+
+def save(model: DualEncoder, tok: Tokenizer, tags: Sequence[str], out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), out / "model.pt")
+    model.config.save(out / "config.json")
+    tok.save(str(out / "tokenizer.json"))
+    (out / "tags.json").write_text(json.dumps(list(tags)) + "\n", encoding="utf-8")
+
+
+def load(out: Path) -> tuple[DualEncoder, Tokenizer, list[str]]:
+    model = DualEncoder(Config.load(out / "config.json"))
+    model.load_state_dict(torch.load(out / "model.pt", map_location="cpu"))
+    model.eval()
+    tok = Tokenizer.from_file(str(out / "tokenizer.json"))
+    tags = json.loads((out / "tags.json").read_text(encoding="utf-8"))
+    return model, tok, tags
