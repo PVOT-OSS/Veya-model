@@ -3,12 +3,16 @@
 """Turning scores into Veya's three outcomes, and measuring how honest the probabilities are (standard
 library only, so the app's rules can be checked without the training stack).
 
-Per request the model gives one cosine score per candidate card. With the temperature `T` from
-`labels.json`, `p = softmax(score / T)`. Then (docs/contract.md):
+Per request the model gives one cosine score per candidate card, and `none` gets the model's constant
+`none_score` (`none` is no card: it wins when no card beats that score). With the temperature `T` from
+`labels.json`, `p = softmax(scores / T)` over the cards and `none`. Then (docs/contract.md):
 
 - **abstain** when `none` wins or the best probability is below the abstain threshold;
 - **ask** when the best two probabilities are within the clarify margin;
 - **act** on the best action otherwise.
+
+A request's right answer is an action, `none`, or (where Veya's own rules ask) a tuple of the actions Veya
+offers: asking with them is right, acting on one of them is a coin flip.
 
 `fit_temperature` picks `T` by negative log-likelihood on validation; `choose` picks the threshold and margin
 on validation by the utility below; `ece` is the expected calibration error of the top probability.
@@ -33,6 +37,10 @@ UTILITY = {
     "ask_wrong": -0.5,
     "abstain_none": 1.0,  # nothing to do, nothing done
     "abstain_real": -0.25,
+    # where Veya's rules ask between actions (gold is a tuple)
+    "ask_needed": 1.0,  # offered the same choices
+    "ask_partly": 0.25,  # one of them among the choices
+    "act_coin": -0.5,  # acted on one of them: right or wrong by chance, (1 - 2) / 2
 }
 
 
@@ -103,8 +111,16 @@ def decide(probs: Sequence[float], actions: Sequence[str], threshold: float, mar
     return Decision(ACT, actions[best])
 
 
-def score(decision: Decision, gold: str) -> str:
-    """The utility key for [decision] when the right answer is [gold]."""
+def score(decision: Decision, gold: str | tuple[str, ...]) -> str:
+    """The utility key for [decision] when the right answer is [gold] (an action, `none`, or the actions Veya
+    would offer as choices)."""
+    if isinstance(gold, tuple):
+        if decision.outcome == ABSTAIN:
+            return "abstain_real"
+        if decision.outcome == ASK:
+            shared = len(set(decision.choices) & set(gold))
+            return "ask_needed" if shared >= 2 else "ask_partly" if shared else "ask_wrong"
+        return "act_coin" if decision.action in gold else "act_wrong"
     if decision.outcome == ABSTAIN:
         return "abstain_none" if gold == NONE else "abstain_real"
     if decision.outcome == ASK:
@@ -113,7 +129,7 @@ def score(decision: Decision, gold: str) -> str:
 
 
 def utility(
-    probs: Sequence[Sequence[float]], gold: Sequence[str], actions: Sequence[str], threshold: float, margin: float
+    probs: Sequence[Sequence[float]], gold: Sequence, actions: Sequence[str], threshold: float, margin: float
 ) -> float:
     total = 0.0
     for p, g in zip(probs, gold):
@@ -127,7 +143,7 @@ MARGINS = (0.0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3)
 
 def choose(
     probs: Sequence[Sequence[float]],
-    gold: Sequence[str],
+    gold: Sequence,
     actions: Sequence[str],
     thresholds: Sequence[float] = THRESHOLDS,
     margins: Sequence[float] = MARGINS,

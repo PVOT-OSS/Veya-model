@@ -67,6 +67,20 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(score(decide([0.2, 0.2, 0.6], ACTIONS, 0.5, 0.0), "command.alarm"), "abstain_real")
         self.assertEqual(score(decide([0.5, 0.45, 0.05], ACTIONS, 0.3, 0.1), "command.alarm"), "ask_right")
 
+    def test_where_veya_asks_asking_is_right_and_acting_a_coin_flip(self):
+        both = ("command.alarm", "command.timer")
+        close = decide([0.48, 0.47, 0.05], ACTIONS, 0.3, 0.1)
+        self.assertEqual("ask_needed", score(close, both))
+        self.assertEqual("act_coin", score(decide([0.9, 0.05, 0.05], ACTIONS, 0.5, 0.0), both))
+        self.assertEqual("abstain_real", score(decide([0.2, 0.2, 0.6], ACTIONS, 0.5, 0.0), both))
+
+    def test_choose_fits_a_margin_when_veya_asks(self):
+        probs = [[0.9, 0.08, 0.02]] * 50 + [[0.5, 0.46, 0.04]] * 10
+        gold = ["command.timer"] * 50 + [("command.alarm", "command.timer")] * 10
+        _, margin, _ = choose(probs, gold, ACTIONS)
+        self.assertGreater(margin, 0.04)
+        self.assertLess(margin, 0.82)
+
     def test_choose_abstains_on_uncertain_rows(self):
         probs = [[0.95, 0.03, 0.02]] * 50 + [[0.4, 0.35, 0.25]] * 50
         gold = ["command.timer"] * 50 + ["none"] * 50

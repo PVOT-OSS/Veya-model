@@ -2,20 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 """Measures a trained dual encoder against the roadmap's gates (docs/roadmap.md) and writes `metrics.json`.
 
-    .venv/bin/python -m veya_model.evaluate runs/proto
+    .venv/bin/python -m veya_model.evaluate runs/p21
 
-Candidates are always every card in `cards.json`, held-out ones included, as on the phone. The temperature,
-abstain threshold and clarify margin are fitted on validation only (`calibration.py`) and then applied to the
-test splits. Reported:
+Candidates are always every card in `cards.json`, held-out ones included, as on the phone; `none` is the model's
+constant `none_score`, appended to every row of scores. The temperature, abstain threshold and clarify margin
+are fitted on validation only (`calibration.py`, with the validation requests where Veya asks), then applied to
+the test splits. Reported:
 
-- top-1 accuracy per split and source; the three outcomes (act/ask/abstain) with their utility; ECE;
-  selective accuracy; out-of-scope abstention (all `none` rows, and CLINC150's `oos` alone);
-- held-out actions (test_unseen): top-1 and outcomes per action, from their cards alone;
-- hard negatives: how often the right card beats the look-alike card, per kind and per confusable pair;
+- top-1 per split and source, over the cards and `none`; the three outcomes with their utility; ECE; selective
+  accuracy; out-of-scope abstention (all `none` rows, and CLINC150's `oos` alone);
+- held-out actions (test_unseen): top-1 among all cards (`none` left out, the roadmap's gate) and with `none`;
+- hard negatives: how often the right card (or `none`) beats the look-alike, per kind and per confusable pair;
+- asking: on the requests where Veya's rules ask, how often the model asks with the same choices, and how often
+  it asks on clear requests;
+- needs_writer: accuracy at 0.5 and ROC AUC on labelled test requests;
 - slots: exact span F1 on Veya's test rows;
-- forgetting: stage-1 test accuracy (public requests against their own data sets' intent cards) after
-  stage 1 and after stage 3;
-- regression: the sentences Veya's own tests route (`tests/test_routing.py`), against what those tests expect.
+- forgetting: stage-1 test accuracy (public requests against their own intents' cards) after stage 1 and now;
+- regression: the sentences of Veya's own tests (`tests/test_routing.py`). They are a training component, so the
+  model alone must reproduce them all (rows of held-out actions are reported apart); the system number runs
+  Veya's phrase rules first and the model only where they find nothing, as the app does.
 """
 
 from __future__ import annotations
@@ -31,10 +36,21 @@ import torch
 
 from veya_model import calibration, encoder
 from veya_model.calibration import NONE
+from veya_model.cards import card_action
 from veya_model.encoder import CARD_LENGTH, REQUEST_LENGTH
 from veya_model.matcher import english
-from veya_model.pairs import GENERATED, BroadCards, Data, broad_pairs, spans, tainted_labels
-from veya_model.train import MIN_EXAMPLES, VEYA
+from veya_model.pairs import (
+    GENERATED,
+    BroadCards,
+    Data,
+    WriterLabels,
+    broad_pairs,
+    routing,
+    routing_engines,
+    spans,
+    tainted_labels,
+)
+from veya_model.train import MIN_EXAMPLES, VEYA, _Pair
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -43,18 +59,20 @@ class Scorer:
     def __init__(self, run: Path, threads: int = 8):
         torch.set_num_threads(threads)
         self.model, self.tok, self.tags = encoder.load(run)
+        self.none_score = self.model.none_score.item()
 
     @torch.no_grad()
     def requests(self, texts: Sequence[str], batch: int = 512):
-        embs, tags, offsets = [], [], []
+        embs, tags, offsets, writer = [], [], [], []
         for i in range(0, len(texts), batch):
             ids, mask, offs = encoder.encode(self.tok, texts[i : i + batch], REQUEST_LENGTH)
-            q, logits = self.model.request(ids, mask)
+            q, logits, w, _ = self.model.request_features(ids, mask)
             embs.append(q)
+            writer += torch.sigmoid(w).tolist()
             for row, o in zip(logits.argmax(-1).tolist(), offs):
                 tags.append([self.tags[t] for t in row])
                 offsets.append(o)
-        return torch.cat(embs), tags, offsets
+        return torch.cat(embs), tags, offsets, writer
 
     @torch.no_grad()
     def cards(self, texts: Sequence[str], batch: int = 128) -> torch.Tensor:
@@ -63,6 +81,10 @@ class Scorer:
             ids, mask, _ = encoder.encode(self.tok, texts[i : i + batch], CARD_LENGTH)
             out.append(self.model.action(ids, mask))
         return torch.cat(out)
+
+    def scores(self, q: torch.Tensor, a: torch.Tensor) -> torch.Tensor:
+        """Cosines against the cards, then `none`'s constant score as the last column."""
+        return torch.cat([q @ a.T, torch.full((len(q), 1), self.none_score)], 1)
 
 
 def pct(n: float, d: float) -> float:
@@ -76,16 +98,13 @@ def outcomes(probs, gold, actions, threshold, margin) -> dict:
     n = len(gold)
     real = sum(1 for g in gold if g != NONE)
     none = n - real
+    acted = keys["act_right"] + keys["act_wrong"] + keys["act_coin"]
     return {
         "rows": n,
-        "act_right": pct(keys["act_right"], n),
-        "act_wrong": pct(keys["act_wrong"], n),
-        "ask_right": pct(keys["ask_right"], n),
-        "ask_wrong": pct(keys["ask_wrong"], n),
-        "abstain": pct(keys["abstain_none"] + keys["abstain_real"], n),
+        **{k: pct(v, n) for k, v in sorted(keys.items())},
         "none_abstained": pct(keys["abstain_none"], none) if none else None,
         "real_abstained": pct(keys["abstain_real"], real) if real else None,
-        "precision_when_acting": pct(keys["act_right"], keys["act_right"] + keys["act_wrong"]),
+        "precision_when_acting": pct(keys["act_right"], acted),
         "utility": round(sum(calibration.UTILITY[k] * v for k, v in keys.items()) / max(1, n), 4),
     }
 
@@ -113,77 +132,92 @@ def slot_f1(rows: Sequence[dict], tags, offsets) -> dict:
             "f1": round(100 * 2 * p * r / (p + r), 2) if p + r else 0.0}
 
 
+def auc(scores: Sequence[float], labels: Sequence[float]) -> float | None:
+    """ROC AUC in percent (Mann-Whitney, ties averaged)."""
+    pos = sum(1 for y in labels if y == 1.0)
+    neg = sum(1 for y in labels if y == 0.0)
+    if not pos or not neg:
+        return None
+    ranked = sorted(zip(scores, labels))
+    rank_sum, i = 0.0, 0
+    while i < len(ranked):
+        j = i
+        while j < len(ranked) and ranked[j][0] == ranked[i][0]:
+            j += 1
+        rank_sum += sum(1 for k in range(i, j) if ranked[k][1] == 1.0) * (i + j + 1) / 2
+        i = j
+    return round(100 * (rank_sum - pos * (pos + 1) / 2) / (pos * neg), 2)
+
+
 def broad_accuracy(scorer: Scorer, data: Data) -> dict:
-    """Stage-1 task: public test requests against cards of their own data sets' intents."""
+    """Stage-1 task: public test requests against cards of their own data sets' intents (no `none`)."""
     tainted = tainted_labels(data.splits, data.held_out)
     train = broad_pairs((r for r in data.splits["train"] if r["source"] != VEYA), excluded=tainted)
     sizes = Counter(p.action for p in train)
-    cards = BroadCards(p for p in train if p.action != NONE and sizes[p.action] >= MIN_EXAMPLES)
+    cards = BroadCards(_Pair(p.text, p.action) for p in train if p.action != NONE and sizes[p.action] >= MIN_EXAMPLES)
     known = set(cards.actions)
     test = [p for p in broad_pairs((r for r in data.splits["test"] if r["source"] != VEYA), excluded=tainted)
             if p.action in known]
     a = scorer.cards([cards.card(x) for x in cards.actions])
-    q, _, _ = scorer.requests([p.text for p in test])
+    q = scorer.requests([p.text for p in test])[0]
     pred = (q @ a.T).argmax(1).tolist()
     right = sum(cards.actions[i] == p.action for i, p in zip(pred, test))
     return {"rows": len(test), "labels": len(cards.actions), "top1": pct(right, len(test))}
 
 
-def routing_rows() -> list[tuple[str, str, str]]:
-    sys.path.insert(0, str(ROOT))
-    from tests.test_routing import ROWS  # Veya's own tests' sentences and expectations
-
-    out = []
-    for _, rows in ROWS.values():
-        for row in rows:
-            out.append((row.text, row.intent or NONE, row.source))
-    return out
+def _decisions(scores: torch.Tensor, temperature: float, actions, threshold, margin):
+    probs = torch.softmax(scores / temperature, 1).tolist()
+    return probs, [calibration.decide(p, actions, threshold, margin) for p in probs]
 
 
 def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
     scorer = Scorer(run, threads)
-    actions = [c["action"] for c in data.cards]
+    actions = [*(c["action"] for c in data.cards), NONE]
     held = data.held_out
     index = {a: i for i, a in enumerate(actions)}
     a = scorer.cards([c["text"] for c in data.cards])
+    writer_label = WriterLabels()
 
-    def score(rows):
-        q, tags, offs = scorer.requests([r["text"] for r in rows])
-        return (q @ a.T), tags, offs
+    def score(texts):
+        q, tags, offs, writer = scorer.requests(list(texts))
+        return scorer.scores(q, a), tags, offs, writer
 
     val = data.splits["validation"]
-    val_scores, _, _ = score(val)
-    val_gold = [index[r["action"]] for r in val]
-    temperature = calibration.fit_temperature(val_scores.tolist(), val_gold)
-    val_probs = torch.softmax(val_scores / temperature, 1).tolist()
-    threshold, margin, val_utility = calibration.choose(val_probs, [r["action"] for r in val], actions)
+    val_amb = data.ambiguous.get("validation", [])
+    val_scores = score([r["text"] for r in val])[0]
+    temperature = calibration.fit_temperature(val_scores.tolist(), [index[r["action"]] for r in val])
+    all_scores = torch.cat([val_scores, score([r["text"] for r in val_amb])[0]]) if val_amb else val_scores
+    val_probs = torch.softmax(all_scores / temperature, 1).tolist()
+    val_gold = [r["action"] for r in val] + [tuple(r["actions"]) for r in val_amb]
+    threshold, margin, val_utility = calibration.choose(val_probs, val_gold, actions)
 
     result: dict = {
-        "calibration": {"temperature": round(temperature, 5), "abstain_threshold": threshold,
-                        "clarify_margin": margin, "validation_utility": round(val_utility, 4),
-                        "utility_weights": calibration.UTILITY},
+        "calibration": {"temperature": round(temperature, 5), "none_score": round(scorer.none_score, 5),
+                        "abstain_threshold": threshold, "clarify_margin": margin,
+                        "validation_utility": round(val_utility, 4), "utility_weights": calibration.UTILITY},
         "splits": {},
     }
+    none_column = torch.tensor([x == NONE for x in actions])
     for split in ("validation", "test", "test_unseen"):
         rows = data.splits[split]
-        scores, tags, offs = score(rows)
+        scores, tags, offs, writer = score([r["text"] for r in rows])
         probs_t = torch.softmax(scores / temperature, 1)
         probs = probs_t.tolist()
         pred = scores.argmax(1).tolist()
+        pred_cards = scores.masked_fill(none_column, -1e9).argmax(1).tolist()
         gold = [r["action"] for r in rows]
         correct = [actions[p] == g for p, g in zip(pred, gold)]
         conf = probs_t.max(1).values.tolist()
-        by_source = defaultdict(list)
-        by_action = defaultdict(list)
+        by_source, by_action = defaultdict(list), defaultdict(list)
         for r, ok in zip(rows, correct):
             by_source[r["source"]].append(ok)
             by_action[r["action"]].append(ok)
-        real = [ok for ok, g in zip(correct, gold) if g != NONE]
+        real = [i for i, g in enumerate(gold) if g != NONE]
         oos = [i for i, r in enumerate(rows) if r.get("origin") == "clinc150:oos"]
         entry = {
             "rows": len(rows),
             "top1": pct(sum(correct), len(rows)),
-            "top1_in_scope": pct(sum(real), len(real)),
+            "top1_in_scope_cards_only": pct(sum(actions[pred_cards[i]] == gold[i] for i in real), len(real)),
             "top1_by_source": {s: pct(sum(v), len(v)) for s, v in sorted(by_source.items())},
             "outcomes": outcomes(probs, gold, actions, threshold, margin),
             "ece": round(100 * calibration.ece(conf, correct), 2),
@@ -191,34 +225,68 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
         }
         if oos:
             entry["clinc_oos"] = outcomes([probs[i] for i in oos], [gold[i] for i in oos], actions, threshold, margin)
+        labelled = [(w, y) for w, r in zip(writer, rows) if (y := writer_label(r)) is not None]
+        if labelled:
+            entry["needs_writer"] = {
+                "rows": len(labelled), "positives": sum(1 for _, y in labelled if y == 1.0),
+                "accuracy_at_0.5": pct(sum((w >= 0.5) == (y == 1.0) for w, y in labelled), len(labelled)),
+                "auc": auc([w for w, _ in labelled], [y for _, y in labelled]),
+            }
         if split == "test_unseen":
+            entry["top1_all_cards"] = pct(sum(actions[p] == g for p, g in zip(pred_cards, gold)), len(rows))
             entry["by_action"] = {}
             for act in sorted(by_action):
                 idx = [i for i, g in enumerate(gold) if g == act]
                 entry["by_action"][act] = {
-                    "rows": len(idx), "top1": pct(sum(by_action[act]), len(idx)),
+                    "rows": len(idx),
+                    "top1_all_cards": pct(sum(actions[pred_cards[i]] == act for i in idx), len(idx)),
+                    "top1": pct(sum(by_action[act]), len(idx)),
                     "outcomes": outcomes([probs[i] for i in idx], [gold[i] for i in idx], actions, threshold, margin),
                 }
-            confused = Counter(actions[p] for p, g in zip(pred, gold) if actions[p] != g)
-            entry["predicted_instead"] = dict(confused.most_common(10))
+            entry["by_source_all_cards"] = {
+                s: pct(sum(actions[pred_cards[i]] == gold[i] for i, r in enumerate(rows) if r["source"] == s),
+                       sum(1 for r in rows if r["source"] == s))
+                for s in sorted({r["source"] for r in rows})
+            }
+            entry["predicted_instead"] = dict(
+                Counter(actions[p] for p, g in zip(pred_cards, gold) if actions[p] != g).most_common(10))
+            others = torch.tensor([x not in held for x in actions])
+            only = scores.masked_fill(others, -1e9).argmax(1).tolist()
+            entry["top1_held_out_cards_only"] = pct(sum(actions[p] == g for p, g in zip(only, gold)), len(rows))
         if split == "test":
             entry["top1_by_action"] = {k: [len(v), pct(sum(v), len(v))] for k, v in sorted(by_action.items())}
             slotted = [i for i, r in enumerate(rows) if r["source"] == VEYA and r["slots"]]
             entry["slots"] = slot_f1([rows[i] for i in slotted], [tags[i] for i in slotted], [offs[i] for i in slotted])
-            entry["seen_only_top1"] = _seen_only(scores, rows, actions, held)
         result["splits"][split] = entry
+
+    # Asking: where Veya's rules ask, and on clear requests
+    test_amb = data.ambiguous.get("test", [])
+    if test_amb:
+        amb_probs, amb_dec = _decisions(score([r["text"] for r in test_amb])[0], temperature, actions, threshold, margin)
+        test_rows = data.splits["test"]
+        _, clear_dec = _decisions(score([r["text"] for r in test_rows])[0], temperature, actions, threshold, margin)
+        real_dec = [d for d, r in zip(clear_dec, test_rows) if r["action"] != NONE]
+        result["asking"] = {
+            "ambiguous_rows": len(test_amb),
+            "asked_with_veyas_choices": pct(sum(calibration.score(d, tuple(r["actions"])) == "ask_needed"
+                                                for d, r in zip(amb_dec, test_amb)), len(test_amb)),
+            "asked_at_all": pct(sum(d.outcome == calibration.ASK for d in amb_dec), len(test_amb)),
+            "acted_on_one": pct(sum(d.outcome == calibration.ACT for d in amb_dec), len(test_amb)),
+            "clear_rows": len(real_dec),
+            "asked_when_clear": pct(sum(d.outcome == calibration.ASK for d in real_dec), len(real_dec)),
+            "outcomes": outcomes(amb_probs, [tuple(r["actions"]) for r in test_amb], actions, threshold, margin),
+        }
 
     result["hard_negatives"] = {}
     for split in ("test", "test_unseen"):
         negs = [n for n in data.negatives[split] if n["action"] in index]
-        q, _, _ = scorer.requests([n["text"] for n in negs])
+        q = scorer.requests([n["text"] for n in negs])[0]
         slot_cards = sorted({n["card"] for n in negs if n["kind"] == "slot_kind"})
         extra = scorer.cards(slot_cards) if slot_cards else a[:0]
         extra_index = {c: i for i, c in enumerate(slot_cards)}
-        by_kind = defaultdict(list)
-        by_pair = defaultdict(list)
+        by_kind, by_pair = defaultdict(list), defaultdict(list)
         for i, n in enumerate(negs):
-            right = float(q[i] @ a[index[n["action"]]])
+            right = scorer.none_score if n["action"] == NONE else float(q[i] @ a[index[n["action"]]])
             wrong_vec = extra[extra_index[n["card"]]] if n["kind"] == "slot_kind" else a[index[n["negative"]]]
             ok = right > float(q[i] @ wrong_vec)
             by_kind[n["kind"]].append(ok)
@@ -226,32 +294,41 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
                 by_pair[f"{n['action']} vs {n['negative']}"].append(ok)
         result["hard_negatives"][split] = {
             "by_kind": {k: [len(v), pct(sum(v), len(v))] for k, v in sorted(by_kind.items())},
-            "largest_pairs": {k: [len(v), pct(sum(v), len(v))]
-                              for k, v in sorted(by_pair.items(), key=lambda kv: -len(kv[1]))[:12]},
             "worst_pairs": {k: [len(v), pct(sum(v), len(v))]
                             for k, v in sorted(by_pair.items(), key=lambda kv: sum(kv[1]) / len(kv[1]))[:8]
                             if len(v) >= 5},
         }
 
     # Regression: the sentences Veya's own tests route
-    normalize = english().normalize
-    routed = routing_rows()
-    q, _, _ = scorer.requests([normalize(t) for t, _, _ in routed])
-    scores = q @ a.T
-    probs = torch.softmax(scores / temperature, 1).tolist()
-    pred = scores.argmax(1).tolist()
-    misses = []
-    right = 0
-    for (text, gold, source), p in zip(routed, pred):
-        if actions[p] == gold:
-            right += 1
+    routed = routing(english().normalize)
+    engines = {group: english(**options) for group, options in routing_engines().items()}
+    probs, decisions = _decisions(score([r["text"] for r in routed])[0], temperature, actions, threshold, margin)
+    seen_rows = [i for i, r in enumerate(routed) if r["action"] not in held]
+    misses, system_misses = [], []
+    for i in seen_rows:
+        r = routed[i]
+        model = actions[max(range(len(actions)), key=lambda k: probs[i][k])]
+        if model != r["action"]:
+            misses.append({"text": r["text"], "expected": r["action"], "model": model, "test": r["origin"]})
+        found = engines[r["engine"]].resolve(r["raw"], veto=r["veto"] or None)  # as Veya's own test routes it
+        if found.kind == "ambiguous":
+            system = "ask"
+        elif found.intent:
+            system = card_action(found.intent)
         else:
-            misses.append({"text": text, "expected": gold, "model": actions[p], "test": source})
+            d = decisions[i]
+            system = d.action if d.outcome == calibration.ACT else NONE
+        if system != r["action"]:
+            system_misses.append({"text": r["text"], "expected": r["action"], "system": system, "test": r["origin"]})
+    held_rows = [i for i, r in enumerate(routed) if r["action"] in held]
     result["regression"] = {
-        "rows": len(routed), "top1": pct(right, len(routed)),
-        "outcomes": outcomes(probs, [g for _, g, _ in routed], actions, threshold, margin),
-        "held_out_rows": sum(1 for _, g, _ in routed if g in held),
-        "misses": misses,
+        "rows": len(seen_rows),
+        "model_top1": pct(len(seen_rows) - len(misses), len(seen_rows)), "misses": misses,
+        "system_top1": pct(len(seen_rows) - len(system_misses), len(seen_rows)), "system_misses": system_misses,
+        "held_out_rows": len(held_rows),
+        "held_out_model_top1": pct(
+            sum(actions[max(range(len(actions)), key=lambda k: probs[i][k])] == routed[i]["action"] for i in held_rows),
+            len(held_rows)),
     }
 
     result["forgetting"] = {"final": broad_accuracy(scorer, data)}
@@ -266,13 +343,6 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
     return result
 
 
-def _seen_only(scores: torch.Tensor, rows, actions, held) -> float:
-    """Top-1 on test when the held-out cards are not among the candidates (the training-time view)."""
-    mask = torch.tensor([a in held for a in actions])
-    pred = scores.masked_fill(mask, -1e9).argmax(1).tolist()
-    return pct(sum(actions[p] == r["action"] for p, r in zip(pred, rows)), len(rows))
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("run", type=Path)
@@ -281,12 +351,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     result = evaluate(args.run, Data.load(args.data), args.threads)
     (args.run / "metrics.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    brief = {k: v for k, v in result.items() if k not in ("splits", "hard_negatives", "regression")}
-    print(json.dumps(brief, indent=2))
+    print(json.dumps(result["calibration"]))
     for split, entry in result["splits"].items():
-        print(split, entry["top1"], entry["outcomes"])
+        print(split, entry["top1"], {k: entry.get(k) for k in ("top1_all_cards", "needs_writer")}, entry["outcomes"])
+    print("asking", json.dumps(result.get("asking", {})))
     print("hard negatives", json.dumps({k: v["by_kind"] for k, v in result["hard_negatives"].items()}))
-    print("regression", result["regression"]["top1"], len(result["regression"]["misses"]), "misses")
+    reg = result["regression"]
+    print("regression model", reg["model_top1"], len(reg["misses"]), "misses; system", reg["system_top1"])
+    print("forgetting", json.dumps(result["forgetting"]))
     return 0
 
 
