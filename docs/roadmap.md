@@ -42,8 +42,19 @@ never shipped.
   at test time. Their accuracy measures what a new SDK action from a third-party app will get on day one.
 - **Hard negatives:** top-1 accuracy on each confusable pair the matcher reports, reported separately.
 - **Forgetting:** stage-1 test accuracy must not drop by more than one point after stages 2 and 3.
-- Task design for Veya's own end-to-end suite (from AndroidWorld): template + typed seeded parameters, set-up,
-  a check of the phone's real state, clean-up, decoys and a fixed clock; at least three seeds per task.
+- Task design for Veya's own end-to-end suite (from AndroidWorld and PhoneBench): template + typed seeded
+  parameters, set-up, a check of the phone's real state, clean-up and a fixed clock; at least three seeds per task.
+  - **Believable decoys:** an outdated or look-alike value next to the right one (a corrected number later in a
+    thread, a moved meeting, two contacts in the same trade).
+  - **Checkers that are themselves tested:** every checker must reject a set of near-miss wrong end states and
+    accept the golden path twice in a row.
+  - **Whole-state diff:** any change outside the task's target fails it.
+  - **Consistency:** report pass^k (solved on every seed), not only pass@k.
+- **Asking:** Veya must ask when two values or actions fit equally, and must not ask when one clearly fits; both
+  rates reported.
+- **Contamination:** n-gram overlap between training data and every test set (including held-out actions and
+  real phrasings) is checked and reported for each split.
+- **Writer (phase 5):** every number, time, name and address in a summary or draft must appear in its source.
 - Every model: size and p50/p99 latency on Pixel 7, 8, 9, 10 and one mid-range phone.
 
 ## Open decisions
