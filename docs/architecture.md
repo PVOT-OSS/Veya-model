@@ -1,0 +1,83 @@
+<!--
+SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Architecture
+
+Veya's understanding model is a **dual encoder**: one encoder for what the user said (the *request*), one for
+what Veya can do (the *actions*). Both map into one embedding space, and the best action is the one whose
+embedding is closest to the request's. The idea follows Contrastive Language Models (Kwok et al., 2026, notes in
+`apps-skills/veya/veya-pvot/reference/research/clm.md`), scaled down to run on a phone.
+
+## Why this shape
+
+| Need | How the dual encoder meets it |
+| --- | --- |
+| Fast on every phone | Action embeddings are computed once and cached. A request costs one pass of a small encoder plus a few hundred dot products. |
+| Any app, no Veya release | An app that declares a new action through the Veya SDK is embedded when it is installed. Veya understands it zero-shot, without retraining. |
+| Phrasings no rule lists | The encoder learns meaning from examples, so "pls timer 10 min" lands next to "set a timer for 10 minutes". |
+| Learns from the user, privately | A correction becomes one more cached example for the action it belongs to. No upload, and often no training at all. |
+| Rules stay exact | Veya still runs its phrase rules first. The model ranks; Veya's parsers check every number, time and name before anything runs. |
+
+## Parts
+
+```
+request ──► normaliser ──► request encoder ──► request embedding ─┐
+                                    │                                ├─► cosine scores ─► best action (+ confidence)
+                                    └─► slot tagger (BIO per token)  │
+actions ──► action text ──► action encoder ──► cached embeddings ───┘
+```
+
+- **Request encoder.** A small multilingual transformer (target 3–8 MB at int8 together with the action
+  encoder). Input: the normalised request, optionally with context tokens (time of day, the app in front,
+  whether a connected app has unread items). Output: one L2-normalised embedding.
+- **Action encoder.** The same backbone with its own projection head. Input: an *action card* (below).
+  Output: one embedding, cached.
+- **Slot tagger.** A token head on the request encoder that marks spans for the chosen action's slots
+  (`subject`, `number`, `source`…). Veya's parsers then read the spans exactly.
+- **Out of scope.** A calibrated threshold on the best score (and a `none` card) lets Veya say "I didn't catch
+  that" instead of guessing.
+
+## Action cards
+
+Every action is described as text, so built-in intents and third-party actions are encoded the same way:
+
+```
+action: command.timer
+says: Set a timer
+slots: subject (a duration)
+examples: set a timer for 10 minutes | 10 minute timer | count down from 30 seconds
+```
+
+Built-in cards are generated from Veya's lexicon at the pinned commit. Third-party cards come from the SDK:
+the app supplies the name, a one-line description, its slots and a few example phrases, and Veya builds the
+card on the phone. Cards never contain user data.
+
+## Training (summary; details in `roadmap.md`)
+
+The CLM recipe, in three stages, on licence-clean data only:
+
+1. **Broad pairs.** Requests paired with the right action across many public intent datasets, so the space
+   learns what requests mean.
+2. **Hard negatives.** Look-alike wrong actions: intents Veya's own matcher finds confusable (call a number vs
+   call a contact, open a settings page vs open an app) and near-miss slot values. This stage teaches the fine
+   distinctions.
+3. **Veya data with replay.** Sentences generated from the lexicon, mixed with stage-1 data so the model keeps
+   its general knowledge.
+
+## On the phone
+
+- Built-in action embeddings ship with the model; SDK actions are embedded at install time and stored by Veya.
+- Per request: normalise, encode, score against the cache, threshold, tag slots, hand the result to Veya's
+  existing handlers. Budget: p99 ≤ 3 ms on a Pixel 7 CPU.
+- **Personal layer.** When the user picks the right action after a miss, Veya stores that request's embedding
+  as an extra example of the action (a nearest-neighbour memory, kilobytes). Overnight, while charging, it may
+  also refit a tiny per-user adjustment with replay of base examples, kept only if it passes the personal exam
+  and Veya's fixed regression set.
+
+## What this is not
+
+- Not a chatbot and not a text generator. Writing (summaries, drafts) is the separate optional writer model.
+- Not CLM's weights: their 8B backbone is far too large for phones, and their hard negatives were generated
+  with a model our data policy does not allow. We use the method, with our own encoder and data.
