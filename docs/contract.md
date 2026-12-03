@@ -12,7 +12,9 @@ explained in `architecture.md`.
 ## Labels come from Veya's lexicon
 
 - **Actions** for built-in features are the `[intent id]` sections of Veya's `lexicon/<language>.lex` at the
-  pinned commit (`veya.toml`), e.g. `command.timer`, `calendar.next`, `talk.greeting`, plus `none` (out of scope).
+  pinned commit (`veya.toml`), e.g. `command.timer`, `calendar.next`, `talk.greeting`, plus `none` (out of scope),
+  plus the ids of handlers that share a section's phrases (`compose.email.address`, Veya's email handler for
+  typed addresses, on `compose.email`'s phrases).
 - **Slots** are the `{slot}` names used in those phrases, e.g. `subject`, `number`, `source`, `target`.
 - A release lists the actions and slots it was trained with (`labels.json`). The app ignores cached actions it
   has no handler for, and the model never invents actions: it only ranks the cards it is given.

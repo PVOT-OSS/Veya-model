@@ -15,8 +15,10 @@ only be what Veya itself would answer. It mirrors these Kotlin files at the Veya
 | `understanding/…/Requirements.kt` | words a phrase cannot match without, checked before its regex |
 | `intent-engine/…/Utterance.kt` | lowercase, `’` → `'`, wake words only at the start, fillers anywhere (word-bounded, optional comma), whitespace collapsed, punctuation trimmed at the edges |
 | `intent-engine/…/PatternMatcher.kt` | the whole normalised text must match; per intent the highest-confidence phrase, the earlier on ties; slot values trimmed, empty ones dropped |
-| `intent-engine/…/IntentEngine.kt` | accept at ≥ 0.6; ambiguous when another intent is within 0.1 of the best; confidences and margins as 32-bit floats; ties ordered by handler registration |
-| `OpenSettingsHandler.kt`, `VocabularyHandler.kt` | `<pages>` is every settings page's words; `<types>`/`<flags>` are supplied at runtime (`lists=`); intents whose lists are missing are skipped |
+| `intent-engine/…/IntentEngine.kt` | accept at ≥ 0.6; ambiguous when another intent is within 0.1 of the best; confidences and margins as 32-bit floats; ties ordered by handler registration (`app/…/AssistantModule.kt`: device handlers, capability commands, context handlers, phone search, quick replies) |
+| `SettingsPage.kt`, `PhoneSearchHandler.kt` | `<pages>` is every settings page's words, `<scopes>` every `search.source.<place>` list's words (apps, settings, contacts, calendar, connected), both built from the lexicon |
+| `VocabularyPhrases.kt` (`VocabularyHandler`, `SummarizeContextHandler`) | `<types>`/`<flags>` are supplied at runtime (`lists=`); intents whose lists are missing are skipped; the messages phrases join only when a type is a message word |
+| `EmailCommand.kt` | two handlers on compose.email's phrases: `compose.email` (a contact's name) and `compose.email.address` (a typed address) |
 
 ```python
 from veya_model.matcher import english
@@ -28,8 +30,14 @@ english(lists={"types": ["notes"], "flags": ["unread"]})        # with an app's 
 ```
 
 `english(intents=…)` limits the matcher to a set of handlers (Veya's tests build engines from
-`DEVICE_INTENTS`, `CAPABILITY_INTENTS`, `CONTEXT_INTENTS`), `fillers=False` normalises like an engine
-built without fillers, and `checks=False` turns off the mirrored handler checks below.
+`DEVICE_INTENTS`, `CAPABILITY_INTENTS`, `CONTEXT_INTENTS`, `SEARCH_INTENTS`, `REPLY_INTENTS`),
+`fillers=False` normalises like an engine built without fillers, and `checks=False` turns off the
+mirrored handler checks below.
+
+`compose.email.address` is not a lexicon section: it is Veya's second email handler, registered on
+compose.email's phrases (`SHARED_PHRASES`). The matcher resolves it under its own id, as Veya does, so
+generated data labels emails to typed addresses `compose.email.address`. `compose.reply` uses no
+runtime list: Veya registers it whether or not an app is connected.
 
 ## Handler-level checks
 
@@ -45,11 +53,21 @@ answer. `HANDLER_CHECKS` in the module lists them:
 | `calendar.day` | a subject is present and is not a day | no |
 | `command.call.contact`, `command.text.contact` | the subject starts with a digit or `+` | yes |
 | `command.event` | a subject is present and has no time to split off | no |
-| `context.vocabulary(.messages)` | no type, flag or subject was captured; the first matching phrase wins; the messages phrases join only when a type is a message word and then answer as `context.vocabulary` | yes (the label stays the phrase's own intent) |
+| `context.vocabulary(.messages)`, `summary.context(.messages)` | no type, flag or subject was captured; the first matching phrase wins; the messages phrases join only when a type is a message word and then answer as the handler's own id | yes (the label stays the phrase's own intent) |
+| `summary.text` | never declines; the first matching phrase wins (all are 0.8, so this equals the most confident) | yes |
+| `compose.message` | `to` starts with a digit or `+` (left to `command.text`'s draft phrase) | yes |
+| `compose.email` | `to` is a typed address, or starts with a digit or `+` | yes |
+| `compose.email.address` | `to` is missing or doesn't start with an address (`Addresses.starts`) | yes |
+| `search.phone`, `compose.reply` | never decline; a request without a query or recipient matches and Veya asks for it | nothing to mirror |
 
 Not a decline but worth knowing: commands with a required `subject` still match without one, and Veya
 asks for it (`MissingParameter`); `command.app` is not an intent but splits "… in <app>" off a
-command's subject when it runs.
+command's subject when it runs. Email and draft handlers drop what ends a recipient without being part
+of it ("Email Sam, about lunch" → `to` = `sam`); the matcher does the same to `to` and its span. Veya
+then restores the typed capitals and fillers of names, bodies and pasted text from the raw request
+(`Utterance.original`); labels here stay on the normalised text the model reads. `closeness()` only
+feeds Veya's "did you mean" suggestions after nothing matched (`IntentEngine.suggest`), never a
+resolution, so it is not mirrored.
 
 For sentences that depend on an unmirrored check, `resolve(text, veto={...})` drops the named intents,
 as `tests/test_routing.py` does with a reason per row. The sentence generator (step 2 of the roadmap)
@@ -71,6 +89,29 @@ uses slot values that pass these checks; real value generators (step 3) must kee
   will need theirs when their lexicons arrive.
 
 How this was checked: Veya's own tests (`LexiconTest`, `UtteranceTest`, `IntentEngineTest`,
-`DeviceHandlersTest`, `CapabilityCommandsTest`, `ContextHandlersTest`) are ported in
+`DeviceHandlersTest`, `CapabilityCommandsTest`, `ContextHandlersTest`, `PhoneSearchTest`,
+`SummaryHandlersTest`, `QuickReplyHandlerTest`) are ported in
 `tests/test_matcher.py` and `tests/test_routing.py`, each row citing its source, and the regex
 semantics in `tests/test_javaregex.py` were confirmed against `java.util.regex` on JDK 21.
+
+## Sentences the generator drops, and why
+
+`python3 -m veya_model.expand` prints, per intent, how many sentences it kept and why it dropped the
+rest. A drop is never a bug in the data: it is a sentence Veya would not resolve to that phrase's intent
+and slots. The recurring causes at the pinned commit:
+
+- **Unmirrored checks** (conservative: the sentence is dropped, never mislabelled). `math.convert`
+  sentences like "what's 212 f to celsius" are also a 0.95 `math.calculate` match that Veya declines
+  because it doesn't evaluate; `date.today` "what day is it" is also `date.which` with subject "it",
+  which isn't a date.
+- **Phrases that overlap in Veya's lexicon** (listed for the maintainer in the sync reports): "start …"
+  phrases at 0.9 sit within the 0.1 margin of `app.open`'s 0.8 "(open|launch|start) {app}"; "phone …"
+  and "call/dial someone" are also `command.call.contact`; "schedule …" is both `calendar.day` and
+  `command.event`; "email about lunch to say hi" is read as `to` = "say hi" by the earlier 0.9 phrase.
+- **A more confident phrase of the same intent captures more.** `search.phone`'s 0.75
+  "…( in my apps)?" ending is always taken by the 0.85 phrase, which reads "apps" as a place; "record a
+  voice memo" puts "memo" in `command.audio`'s subject.
+- **Phrases a handler can't answer.** `compose.email.address` is generated only from phrases with `{to}`
+  (`NEEDS_SLOT` in `expand.py`); without a typed address the email is `compose.email`'s.
+- **Fillers inside a phrase.** "what commands can you use" loses "can you" to normalisation and then
+  matches no `talk.help` phrase.
