@@ -10,18 +10,40 @@ Effort estimates are from the research note and are rough.
 
 | Phase | Outcome | Veya milestone | Effort |
 | --- | --- | --- | --- |
-| **0. Foundations** | Repository, data policy, contract v0, lexicon reader, pinned lexicon sync | — | done in this commit series |
-| **1. Data pipeline** | Generate labelled sentences (intent + BIO slots) from the lexicon's phrases and word lists; add MASSIVE/CLINC150/SNIPS with label mapping; splits, data card | M3 | 1–2 weeks |
-| **2. Encoder + intent/slot heads** | Small multilingual encoder (3–8 MB int8) distilled from mmBERT-small; calibrated confidences; abstention; LiteRT export; benchmark on Pixel 7–10 | M3 | 2–3 weeks |
-| **3. More heads** | Embeddings for on-device semantic search, quick-reply ranking, summary sentence scoring, "needs the writer?" | M4 | 3–4 weeks |
-| **4. Personal layer** | Learns the user's phrasings and names on the phone overnight (charging, idle), from their own corrections; kept only if it passes a personal exam and Veya's fixed regression set | M4 | 2–3 weeks |
+| **0. Foundations** | Repository, data policy, contract, lexicon reader, pinned lexicon sync, Python matcher and expander | — | done |
+| **1. Data pipeline** | Labelled sentences (intent + BIO slots) from the lexicon; **action cards** for every intent; **request–action pairs**; **hard negatives** from confusable intents and near-miss slot values; MASSIVE/CLINC150/SNIPS mapped to Veya's actions or `none`; splits with **held-out actions**; data card | M3 | 1–2 weeks |
+| **2. Dual encoder** | Request and action encoders (3–8 MB int8 together) trained in three stages (below); slot tagger; calibrated abstention; LiteRT export; benchmark on Pixel 7–10 | M3 | 2–3 weeks |
+| **3. More actions** | Quick replies, search results and summary sentences as action cards scored by the same encoders; "needs the writer?" head; SDK action cards built on the phone | M4 | 3–4 weeks |
+| **4. Personal layer** | The user's corrected requests stored as extra embeddings per action (nearest neighbour); optional overnight refit of a tiny per-user adjustment with replay, kept only if it passes a personal exam and Veya's fixed regression set | M4 | 2–3 weeks |
 | **5. Writer** | Fine-tune Qwen3-0.6B (Apache-2.0) for summaries, drafts and replies from licence-clean data and allowed teachers; LiteRT-LM export; quality and speed per phone | M6 | 2–3 weeks |
 | **6. Delivery** | Encoder in the APK; writer as a Play AI pack (play flavour) and as a checksummed release for import (foss flavour) | M6–M8 | 1–2 weeks |
+
+## Training recipe (phase 2)
+
+After Contrastive Language Models (Kwok et al., 2026; `architecture.md`), at phone scale and on licence-clean
+data only:
+
+1. **Broad pairs.** Requests and their correct actions from every `train` source, with a bidirectional InfoNCE
+   loss (each request pulled toward its action and away from the others in the batch). Learns what requests mean.
+2. **Hard negatives.** A short stage adding look-alike wrong actions per request: confusable intents reported by
+   the matcher, the same intent with the wrong slot kind, and paraphrases from allowed teachers. CLM found this
+   works best as a refinement after stage 1, not from the start.
+3. **Veya data with replay.** Sentences generated from the lexicon, mixed with stage-1 data (CLM used 40% replay)
+   so general understanding isn't forgotten.
+
+Distillation from an MIT teacher (mmBERT-small, multilingual-e5-small) may guide stages 1–2; the teachers are
+never shipped.
 
 ## Evaluation gates
 
 - Intent/slots: beat the phrase rules on held-out real phrasings with **zero regressions** on Veya's
   exact-command suite; calibration (ECE) and selective accuracy reported; out-of-scope recall on CLINC150.
+- **Unseen actions:** some intents are held out of training entirely and given to the model only as action cards
+  at test time. Their accuracy measures what a new SDK action from a third-party app will get on day one.
+- **Hard negatives:** top-1 accuracy on each confusable pair the matcher reports, reported separately.
+- **Forgetting:** stage-1 test accuracy must not drop by more than one point after stages 2 and 3.
+- Task design for Veya's own end-to-end suite (from AndroidWorld): template + typed seeded parameters, set-up,
+  a check of the phone's real state, clean-up, decoys and a fixed clock; at least three seeds per task.
 - Every model: size and p50/p99 latency on Pixel 7, 8, 9, 10 and one mid-range phone.
 
 ## Open decisions

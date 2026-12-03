@@ -14,11 +14,11 @@ relies on.
 
 | Model | What it does | Where it runs | Size target |
 | --- | --- | --- | --- |
-| **Encoder + task heads** | Intent and slots, "does this need the writer?", quick-reply ranking, summary sentence scoring, search re-ranking, embeddings for on-device semantic search | Inside the APK, CPU via LiteRT | 3–8 MB int8, p99 ≤ 3 ms |
+| **Request + action encoders** | Match a request to the best action by meaning: built-in intents, actions third-party apps declare through the SDK (understood with no retraining), quick replies, search results; slot tagging; "does this need the writer?" | Inside the APK, CPU via LiteRT | 3–8 MB int8, p99 ≤ 3 ms |
 | **Personal layer** | Learns the user's own phrasings and names overnight on the phone; kept only if it passes a personal exam | On the phone, trained on the phone | kilobytes |
 | **Writer** | Summaries, message and email drafts, replies | Optional: Play AI pack or imported file | fine-tuned Apache-2.0 base (Qwen3-0.6B by default) |
 
-The plan and its sources are in `docs/roadmap.md`; the reasoning is in Veya's research note
+The design is in `docs/architecture.md`, the plan and its sources in `docs/roadmap.md`; the reasoning is in Veya's research note
 (`apps-skills/veya/veya-pvot/reference/research/own-model.md`).
 
 ## Ground rules
