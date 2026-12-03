@@ -98,11 +98,17 @@ SETTINGS_PAGES = (
     "wifi bluetooth display sound battery location notifications apps storage security accessibility "
     "date language network airplane"
 ).split()
-RUNTIME_LISTS = ("types", "flags")  # words connected apps declare, used by context.vocabulary
+RUNTIME_LISTS = ("types", "flags")  # words connected apps declare (VocabularyPhrases.kt)
 _PAGE_WORDS = "settings.page."
 _MESSAGE_WORDS = "vocabulary.message"
-_VOCABULARY = "context.vocabulary"
-_MESSAGES = "context.vocabulary.messages"
+
+# Handlers built on `VocabularyPhrases.kt`: their own phrases, then (only when a declared type is a
+# message word) their messages section's. The first phrase that captures a type, flag or subject wins,
+# and Veya answers it under the handler's id; the label here stays the phrase's own section.
+VOCABULARY_PHRASES = {"context.vocabulary": "context.vocabulary.messages"}
+_VOCABULARY_INTENTS = frozenset(VOCABULARY_PHRASES) | frozenset(VOCABULARY_PHRASES.values())
+# Handlers that take the first phrase that matches instead of the most confident one.
+FIRST_PHRASE = _VOCABULARY_INTENTS
 
 # The platform adds English day and month names to these lists (java.time, Locale.ENGLISH).
 _PLATFORM_LISTS = {
@@ -564,11 +570,13 @@ class Matcher:
                 self.phrases[intent] = self.compile(intent)
             except _MissingList as missing:
                 self.skipped[intent] = f"runtime list <{missing.name}> not supplied"
-        if _MESSAGES in self.phrases and not any(
+        message_type = any(
             w in self.lists.get("types", []) for w in _table(lexicon, _MESSAGE_WORDS, optional=True)
-        ):
-            del self.phrases[_MESSAGES]
-            self.skipped[_MESSAGES] = "no type is a message word (vocabulary.message)"
+        )
+        for messages in VOCABULARY_PHRASES.values():
+            if messages in self.phrases and not message_type:
+                del self.phrases[messages]
+                self.skipped[messages] = "no type is a message word (vocabulary.message)"
 
     def _ordered(self, intents: Collection[str] | None) -> list[str]:
         known = [i for i in self.lexicon.intents if i not in HELPERS]
@@ -622,7 +630,8 @@ class Matcher:
     def match(self, text: str, intent: str, *, normalized: bool = False) -> Match | None:
         """The best phrase match of [intent] for [text], before any handler check."""
         norm = text if normalized else self.normalize(text)
-        first = intent in (_VOCABULARY, _MESSAGES)  # VocabularyHandler takes the first phrase
+        first = intent in FIRST_PHRASE
+        vocabulary = intent in _VOCABULARY_INTENTS
         best: Match | None = None
         for phrase in self.phrases[intent]:
             if not first and best is not None and best.confidence >= phrase.confidence:
@@ -641,7 +650,7 @@ class Matcher:
                 start = found.start(name) + len(value) - len(value.lstrip())
                 slots[name] = value.strip()
                 spans[name] = (start, start + len(value.strip()))
-            if first and self.checks and not any(k in slots for k in ("type", "flag", "subject")):
+            if vocabulary and self.checks and not any(k in slots for k in ("type", "flag", "subject")):
                 continue
             best = Match(intent, phrase.confidence, phrase.index, norm, slots, spans)
             if first:
@@ -669,7 +678,7 @@ class Matcher:
                 and self._arithmetic.might_be(match.text)
                 and self._arithmetic.might_be(subject)
             )
-        if match.intent in (_VOCABULARY, _MESSAGES):
+        if match.intent in _VOCABULARY_INTENTS:
             return any(k in match.slots for k in ("type", "flag", "subject"))
         return True
 
@@ -692,8 +701,9 @@ class Matcher:
         found = self.candidates(text, normalized=normalized)
         if self.checks:
             found = [m for m in found if self.accepted(m)]
-            if any(m.intent == _VOCABULARY for m in found):
-                found = [m for m in found if m.intent != _MESSAGES]  # one handler, first phrase wins
+            # One handler per pair: its own phrases come first, so they win over its messages phrases.
+            matched = {m.intent for m in found}
+            found = [m for m in found if not any(VOCABULARY_PHRASES.get(i) == m.intent for i in matched)]
         if veto is not None:
             found = [m for m in found if not veto(m)]
         threshold = f32(ACCEPT_THRESHOLD)
