@@ -56,11 +56,26 @@ class EncoderTest(unittest.TestCase):
 @unittest.skipUnless(HAS_TORCH, "training requirements not installed")
 class LossTest(unittest.TestCase):
     def test_contrastive_prefers_the_right_cards(self):
-        gold = torch.tensor([0, 0, 1, 2])
-        right = torch.full((4, 3), -5.0)
+        gold = torch.tensor([0, 0, 1, 3])  # column 3 is none
+        target = torch.nn.functional.one_hot(gold, 4).float()
+        right = torch.full((4, 4), -5.0)
         right[torch.arange(4), gold] = 5.0
-        self.assertLess(contrastive(right, gold).item(), 0.01 + contrastive(torch.zeros(4, 3), gold).item() * 0.1)
-        self.assertGreater(contrastive(-right, gold).item(), 5.0)
+        uniform = contrastive(torch.zeros(4, 4), target, 3).item()
+        self.assertLess(contrastive(right, target, 3).item(), 0.2 * uniform)
+        self.assertGreater(contrastive(-right, target, 3).item(), 5.0)
+
+    def test_contrastive_takes_soft_targets(self):
+        target = torch.tensor([[0.5, 0.5, 0.0]])
+        even = contrastive(torch.tensor([[2.0, 2.0, -5.0]]), target, 2).item()
+        lopsided = contrastive(torch.tensor([[4.0, 0.0, -5.0]]), target, 2).item()
+        self.assertLess(even, lopsided)
+
+    def test_the_request_model_says_whether_it_needs_the_writer(self):
+        model = DualEncoder(Config(vocab=50, dim=16, layers=1, heads=2, ff=32, tags=3)).eval()
+        ids = torch.ones(1, 6, dtype=torch.int32)
+        out = encoder.RequestModel(model)(ids, torch.ones_like(ids))
+        self.assertEqual((1, 1), tuple(out["needs_writer"].shape))
+        self.assertTrue(0.0 <= float(out["needs_writer"]) <= 1.0)
 
     def test_schedule_warms_up_and_decays(self):
         self.assertAlmostEqual(schedule(0, 100, 10), 0.1)

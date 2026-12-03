@@ -70,6 +70,7 @@ class Config:
     ff: int = 768
     embedding: int = 256
     tags: int = 1
+    teacher: int = 0  # width of the teacher's embeddings for distillation heads (0: none); never exported
     max_length: int = CARD_LENGTH
     dropout: float = 0.1
 
@@ -143,17 +144,32 @@ class DualEncoder(nn.Module):
         self.request_head = nn.Linear(c.dim, c.embedding)
         self.action_head = nn.Linear(c.dim, c.embedding)
         self.slot_head = nn.Linear(c.dim, c.tags)
+        self.writer_head = nn.Linear(c.dim, 1)
         self.log_scale = nn.Parameter(torch.tensor(math.log(20.0)))
+        # `none` is no card: a request is out of scope when every card's cosine stays below this score.
+        self.none_score = nn.Parameter(torch.tensor(0.4))
+        if c.teacher:
+            self.teach_request = nn.Linear(c.dim, c.teacher)
+            self.teach_action = nn.Linear(c.dim, c.teacher)
+
+    def request_features(self, ids, mask):
+        """(embedding [b, 256], slot logits [b, n, tags], needs_writer logit [b], pooled backbone [b, dim])."""
+        x = self.backbone(ids, mask)
+        pooled = mean_pool(x, mask)
+        emb = F.normalize(self.request_head(pooled), dim=-1)
+        return emb, self.slot_head(x), self.writer_head(pooled).squeeze(-1), pooled
 
     def request(self, ids, mask):
         """(L2-normalised embedding [b, 256], slot logits [b, n, tags])."""
-        x = self.backbone(ids, mask)
-        emb = F.normalize(self.request_head(mean_pool(x, mask)), dim=-1)
-        return emb, self.slot_head(x)
+        emb, slots, _, _ = self.request_features(ids, mask)
+        return emb, slots
+
+    def action_features(self, ids, mask):
+        pooled = mean_pool(self.backbone(ids, mask), mask)
+        return F.normalize(self.action_head(pooled), dim=-1), pooled
 
     def action(self, ids, mask):
-        x = self.backbone(ids, mask)
-        return F.normalize(self.action_head(mean_pool(x, mask)), dim=-1)
+        return self.action_features(ids, mask)[0]
 
     def scale(self) -> torch.Tensor:
         return self.log_scale.exp().clamp(max=100.0)
@@ -161,15 +177,15 @@ class DualEncoder(nn.Module):
 
 class RequestModel(nn.Module):
     """The request encoder as exported, with the contract's names: input_ids, attention_mask int32 [1, 64] →
-    embedding [1, 256], slot_logits [1, 64, tags]."""
+    embedding [1, 256], slot_logits [1, 64, tags], needs_writer [1, 1] (a probability)."""
 
     def __init__(self, model: DualEncoder):
         super().__init__()
         self.model = model
 
     def forward(self, input_ids, attention_mask):
-        embedding, slot_logits = self.model.request(input_ids.long(), attention_mask.long())
-        return {"embedding": embedding, "slot_logits": slot_logits}
+        embedding, slot_logits, writer, _ = self.model.request_features(input_ids.long(), attention_mask.long())
+        return {"embedding": embedding, "slot_logits": slot_logits, "needs_writer": torch.sigmoid(writer).unsqueeze(-1)}
 
 
 class ActionModel(nn.Module):
@@ -193,7 +209,10 @@ def save(model: DualEncoder, tok: Tokenizer, tags: Sequence[str], out: Path) -> 
 
 def load(out: Path) -> tuple[DualEncoder, Tokenizer, list[str]]:
     model = DualEncoder(Config.load(out / "config.json"))
-    model.load_state_dict(torch.load(out / "model.pt", map_location="cpu"))
+    state = torch.load(out / "model.pt", map_location="cpu")
+    missing, unexpected = model.load_state_dict(state, strict=False)
+    if unexpected or any(not k.startswith(("writer_head", "none_score")) for k in missing):
+        raise ValueError(f"{out}: model.pt does not fit config.json ({missing}, {unexpected})")
     model.eval()
     tok = Tokenizer.from_file(str(out / "tokenizer.json"))
     tags = json.loads((out / "tags.json").read_text(encoding="utf-8"))

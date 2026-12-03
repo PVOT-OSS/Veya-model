@@ -17,18 +17,22 @@ from __future__ import annotations
 
 import json
 import random
+import sys
+import tomllib
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from veya_model.cards import NONE, card
+from veya_model.cards import NONE, PLACEHOLDER, card, card_action
 
 ROOT = Path(__file__).resolve().parent.parent
 GENERATED = ROOT / "data/generated"
 OUT_OF_SCOPE = {"clinc150:oos"}
 SPLIT_NAMES = ("train", "validation", "test", "test_unseen")
+AMBIGUOUS_SPLITS = ("train", "validation", "test")
 MAX_EXAMPLES = 6
+ROUTING = "veya-tests"
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -43,13 +47,18 @@ class Data:
     cards: list[dict]
     splits: Mapping[str, list[dict]]
     negatives: Mapping[str, list[dict]]
+    ambiguous: Mapping[str, list[dict]]
 
     @classmethod
     def load(cls, root: Path = GENERATED) -> Data:
         cards = json.loads((root / "cards.json").read_text(encoding="utf-8"))
         splits = {name: read_jsonl(root / f"{name}.jsonl") for name in SPLIT_NAMES}
         negatives = {name: read_jsonl(root / f"negatives_{name}.jsonl") for name in SPLIT_NAMES}
-        return cls(cards, splits, negatives)
+        ambiguous = {
+            name: read_jsonl(root / f"ambiguous_{name}.jsonl") if (root / f"ambiguous_{name}.jsonl").exists() else []
+            for name in AMBIGUOUS_SPLITS
+        }
+        return cls(cards, splits, negatives, ambiguous)
 
     @property
     def held_out(self) -> set[str]:
@@ -147,8 +156,186 @@ class BroadCards:
 
 
 # ---------------------------------------------------------------------------------------------
+# Veya's own test sentences, a fixed training component and the regression gate
+# ---------------------------------------------------------------------------------------------
+
+
+def routing(normalize: Callable[[str], str]) -> list[dict]:
+    """The sentences Veya's own tests route (`tests/test_routing.py`), normalised like Veya's `Utterance`, each
+    labelled with the card it belongs to or `none`. They train as a fixed component (rows of held-out actions
+    excepted) and are the regression suite the model must not break."""
+    sys.path.insert(0, str(ROOT))
+    from tests.test_routing import ROWS
+
+    out, seen = [], set()
+    for group, (_, rows) in ROWS.items():
+        for row in rows:
+            text = normalize(row.text)
+            if not text or text in seen:
+                continue
+            seen.add(text)
+            action = card_action(row.intent) if row.intent else NONE
+            out.append({"text": text, "action": action, "source": ROUTING, "origin": row.source, "slots": None,
+                        "raw": row.text, "engine": group, "veto": list(row.veto)})
+    return out
+
+
+def routing_engines() -> dict[str, dict]:
+    """The matcher options each group of Veya's test sentences is routed with (the handlers its test builds)."""
+    sys.path.insert(0, str(ROOT))
+    from tests.test_routing import ROWS
+
+    return {group: options for group, (options, _) in ROWS.items()}
+
+
+# ---------------------------------------------------------------------------------------------
+# needs_writer labels (data/mappings/needs_writer.toml)
+# ---------------------------------------------------------------------------------------------
+
+
+class WriterLabels:
+    """1.0 when a request asks for open-ended text, 0.0 when it is a command or lookup, None when unlabelled."""
+
+    def __init__(self, path: Path = ROOT / "data/mappings/needs_writer.toml"):
+        table = tomllib.loads(path.read_text(encoding="utf-8"))
+        self.writer = {x.lower() for x in table["writer"]["labels"]}
+        self.unknown = {x.lower() for x in table["writer"]["unknown"]}
+
+    def __call__(self, row: Mapping) -> float | None:
+        origin = str(row.get("origin", "")).lower()
+        if row.get("action") not in (None, NONE):
+            return 0.0  # one of Veya's actions
+        if origin in self.writer:
+            return 1.0
+        if origin in self.unknown or row.get("source") in (VEYA_SOURCE, ROUTING):
+            return None
+        return 0.0 if ":" in origin else None
+
+
+VEYA_SOURCE = "veya-lexicon"
+
+
+# ---------------------------------------------------------------------------------------------
 # Card variation (stages 1 and 3)
 # ---------------------------------------------------------------------------------------------
+
+_ID_WORDS = (
+    "app", "assistant", "task", "action", "do", "run", "start", "open", "make", "show", "get", "find", "send", "note",
+    "list", "media", "tools", "home", "work", "chat", "plan", "quick", "my", "phone", "util", "helper",
+)
+_SLOT_NAMES = ("item", "value", "what", "who", "thing", "name", "when", "where", "query", "detail", "target", "text")
+
+
+def _fits(template: str, slots: Iterable[str]) -> bool:
+    return set(PLACEHOLDER.findall(template)) <= set(slots) and "|" not in template
+
+
+class CardPool:
+    """A fixed set of card texts per seen Veya action, so that an encoder cannot learn 39 fixed strings as class
+    labels and must read what a card says (as it will for an SDK action it has never seen):
+
+    - the real card, exactly as Veya builds it;
+    - variants: the same id, name and slots with 3–10 examples drawn from the card's own and the action's
+      training templates (`{slot}` where a value goes, as SDK examples are written);
+    - synthetic cards: the action renamed (a made-up id, sometimes the name of one of its examples, slot names
+      changed consistently), re-described by its training templates only.
+
+    Every text is built with `cards.card`, Veya's rules, and is fixed for a seed, so a teacher can embed the pool
+    once.
+    """
+
+    def __init__(self, cards: Sequence[dict], templates: Mapping[str, Sequence[str]], seed: int, variants: int = 12,
+                 synthetic: int = 12):
+        rng = random.Random(f"{seed}/card-pool")
+        self.real: dict[str, str] = {}
+        self.variants: dict[str, list[str]] = {}
+        self.synthetic: dict[str, list[str]] = {}
+        for c in cards:
+            action = c["action"]
+            slots = [(x["name"], x["kind"]) for x in c["slots"]]
+            names = [n for n, _ in slots]
+            own = list(c["examples"])
+            pool = sorted({t for t in templates.get(action, ()) if _fits(t, names)} - set(own))
+            self.real[action] = c["text"]
+            self.variants[action] = sorted({
+                card(action, c["says"], slots, self._sample(rng, own + pool)).text for _ in range(variants)
+            })
+            made = set()
+            for _ in range(synthetic):
+                made.add(self._synthetic(rng, action, c["says"], slots, own, pool))
+            self.synthetic[action] = sorted(made)
+
+    @staticmethod
+    def _sample(rng: random.Random, examples: Sequence[str], k: tuple[int, int] = (3, 10)) -> list[str]:
+        if not examples:
+            return []
+        return rng.sample(list(examples), min(len(examples), rng.randint(*k)))
+
+    def _synthetic(self, rng, action, says_text, slots, own, pool) -> str:
+        source = pool if len(pool) >= 3 else own + pool
+        examples = self._sample(rng, source)
+        rename = {}
+        if slots and rng.random() < 0.4:
+            fresh = rng.sample(_SLOT_NAMES, len(slots)) if len(slots) <= len(_SLOT_NAMES) else []
+            rename = {n: f for (n, _), f in zip(slots, fresh)}
+        examples = [PLACEHOLDER.sub(lambda m: "{" + rename.get(m.group(1), m.group(1)) + "}", e) for e in examples]
+        new_slots = [(rename.get(n, n), k) for n, k in slots]
+        ident = f"{rng.choice(_ID_WORDS)}.{rng.choice(_ID_WORDS)}{rng.randint(1, 99)}"
+        if rng.random() < 0.5 or not examples:
+            name = says_text
+        else:
+            first = PLACEHOLDER.sub("something", examples[0])
+            name = first[:1].upper() + first[1:]
+        return card(ident, name, new_slots, examples).text
+
+    def texts(self) -> list[str]:
+        out = []
+        for action in self.real:
+            out += [self.real[action], *self.variants[action], *self.synthetic[action]]
+        return out
+
+    def pick(self, action: str, rng: random.Random, real: float, synthetic: float) -> str:
+        draw = rng.random()
+        if draw < real or not self.variants[action]:
+            return self.real[action]
+        if draw < real + synthetic and self.synthetic[action]:
+            return rng.choice(self.synthetic[action])
+        return rng.choice(self.variants[action])
+
+
+class BroadPool:
+    """A fixed set of cards per public label (`BroadCards`), for the same reason and for the teacher."""
+
+    def __init__(self, broad: BroadCards, seed: int, per_label: int = 8):
+        rng = random.Random(f"{seed}/broad-pool")
+        self.cards = {a: sorted({broad.card(a, rng) for _ in range(per_label)}) for a in broad.actions}
+        self.examples = {a: [set(_examples(t)) for t in texts] for a, texts in self.cards.items()}
+
+    def texts(self) -> list[str]:
+        return [t for texts in self.cards.values() for t in texts]
+
+    def pick(self, action: str, rng: random.Random, avoid: set[str]) -> str:
+        options = list(range(len(self.cards[action])))
+        rng.shuffle(options)
+        for i in options:
+            if not (self.examples[action][i] & avoid):
+                return self.cards[action][i]
+        return self.cards[action][options[0]]
+
+
+def _examples(text: str) -> list[str]:
+    line = text.rsplit("\nexamples: ", 1)[-1]
+    return [e for e in line.split(" | ") if e]
+
+
+def templates(rows: Iterable[Mapping]) -> dict[str, list[str]]:
+    """Training templates per action, from Veya's lexicon rows (`{slot}` where a value goes)."""
+    out: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        if row.get("source") == VEYA_SOURCE and row["action"] != NONE:
+            out[row["action"]].add(row["template"])
+    return {k: sorted(v) for k, v in out.items()}
+
 
 
 def vary(card: str, rng: random.Random) -> str:

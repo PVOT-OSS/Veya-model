@@ -6,6 +6,10 @@ import unittest
 
 from veya_model.pairs import (
     BroadCards,
+    BroadPool,
+    CardPool,
+    WriterLabels,
+    routing,
     BroadPair,
     bio,
     bio_tags,
@@ -64,6 +68,45 @@ class BroadPairsTest(unittest.TestCase):
         examples = drawn.split("examples: ")[1].split(" | ")
         self.assertNotIn("a", examples)
         self.assertTrue(set(examples) <= {"b", "c d", "e"})
+
+
+class PoolTest(unittest.TestCase):
+    CARD = {
+        "action": "command.timer", "says": "Set a timer", "slots": [{"name": "subject", "kind": "duration"}],
+        "examples": ["set a timer for {subject}", "{subject} timer", "count down from {subject}"],
+        "text": "action: command.timer\nsays: Set a timer\nslots: subject (duration)\n"
+                "examples: set a timer for {subject} | {subject} timer | count down from {subject}",
+    }
+
+    def test_card_pool_keeps_the_real_card_and_varies_the_rest(self):
+        templates = {"command.timer": ["timer for {subject}", "start a {subject} timer", "set timer", "bad {other}"]}
+        pool = CardPool([self.CARD], templates, seed=1)
+        self.assertEqual(self.CARD["text"], pool.real["command.timer"])
+        self.assertEqual(pool.texts(), CardPool([self.CARD], templates, seed=1).texts())
+        for text in pool.variants["command.timer"]:
+            self.assertTrue(text.startswith("action: command.timer\nsays: Set a timer\nslots: subject (duration)"))
+            self.assertNotIn("{other}", text)
+        for text in pool.synthetic["command.timer"]:
+            self.assertFalse(text.startswith("action: command.timer"))
+            self.assertIn("(duration)", text)
+        self.assertEqual(self.CARD["text"], pool.pick("command.timer", random.Random(1), real=1.0, synthetic=0.0))
+
+    def test_broad_pool_avoids_the_requests_own_text(self):
+        pool = BroadPool(BroadCards([BroadPair(t, "alarm_set") for t in "abcdefgh"]), seed=1)
+        for _ in range(20):
+            self.assertNotIn(" a |", pool.pick("alarm_set", random.Random(_), {"a"}) + " |")
+
+    def test_routing_rows_are_normalised_and_labelled_with_cards(self):
+        rows = {r["text"]: r for r in routing(str.lower)}
+        self.assertEqual("compose.email", rows["email sam@example.com"]["action"])
+        self.assertEqual("none", rows["tell me a joke"]["action"])
+
+    def test_writer_labels(self):
+        label = WriterLabels()
+        self.assertEqual(1.0, label({"action": "none", "origin": "clinc150:tell_joke", "source": "clinc150"}))
+        self.assertEqual(0.0, label({"action": "none", "origin": "clinc150:balance", "source": "clinc150"}))
+        self.assertEqual(0.0, label({"action": "command.timer", "origin": "command.timer#1", "source": "veya-lexicon"}))
+        self.assertIsNone(label({"action": "none", "origin": "clinc150:oos", "source": "clinc150"}))
 
 
 class VaryTest(unittest.TestCase):

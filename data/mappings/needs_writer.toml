@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Which public requests ask for open-ended text: an answer, an explanation, a joke, a recipe, advice. These train
+# the request encoder's needs_writer output (docs/contract.md), which tells Veya to hand a request no action fits
+# to the on-device writer instead of saying it can't help. Every other public request is 0: a command or a
+# lookup that needs a service (weather, bank, taxi), which no amount of writing answers. Veya's own actions are
+# 0. CLINC150's out-of-scope requests are mixed and stay unlabelled. Reviewed against random samples of each.
+
+[writer]
+labels = [
+    "massive:cooking_recipe",
+    "massive:general_joke",
+    "massive:general_quirky",
+    "massive:qa_definition",
+    "massive:qa_factoid",
+    "massive:recommendation_events",
+    "massive:recommendation_locations",
+    "massive:recommendation_movies",
+    "clinc150:cook_time",
+    "clinc150:definition",
+    "clinc150:do_you_have_pets",
+    "clinc150:fun_fact",
+    "clinc150:how_old_are_you",
+    "clinc150:improve_credit_score",
+    "clinc150:ingredient_substitution",
+    "clinc150:ingredients_list",
+    "clinc150:jump_start",
+    "clinc150:meal_suggestion",
+    "clinc150:meaning_of_life",
+    "clinc150:oil_change_how",
+    "clinc150:recipe",
+    "clinc150:restaurant_suggestion",
+    "clinc150:spelling",
+    "clinc150:tell_joke",
+    "clinc150:tire_change",
+    "clinc150:translate",
+    "clinc150:travel_suggestion",
+    "clinc150:what_are_your_hobbies",
+    "clinc150:where_are_you_from",
+]
+# Unlabelled: neither 0 nor 1.
+unknown = ["clinc150:oos"]
