@@ -160,14 +160,16 @@ class DualEncoder(nn.Module):
 
 
 class RequestModel(nn.Module):
-    """The request encoder as exported: input_ids, attention_mask int32 [1, 64] → embedding, slot_logits."""
+    """The request encoder as exported, with the contract's names: input_ids, attention_mask int32 [1, 64] →
+    embedding [1, 256], slot_logits [1, 64, tags]."""
 
     def __init__(self, model: DualEncoder):
         super().__init__()
         self.model = model
 
     def forward(self, input_ids, attention_mask):
-        return self.model.request(input_ids.long(), attention_mask.long())
+        embedding, slot_logits = self.model.request(input_ids.long(), attention_mask.long())
+        return {"embedding": embedding, "slot_logits": slot_logits}
 
 
 class ActionModel(nn.Module):
@@ -178,7 +180,7 @@ class ActionModel(nn.Module):
         self.model = model
 
     def forward(self, input_ids, attention_mask):
-        return self.model.action(input_ids.long(), attention_mask.long())
+        return {"embedding": self.model.action(input_ids.long(), attention_mask.long())}
 
 
 def save(model: DualEncoder, tok: Tokenizer, tags: Sequence[str], out: Path) -> None:

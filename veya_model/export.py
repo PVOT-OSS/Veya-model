@@ -58,7 +58,8 @@ def _inputs(length: int) -> tuple[torch.Tensor, torch.Tensor]:
 def to_tflite(module: torch.nn.Module, length: int, path: Path) -> Path:
     import litert_torch
 
-    model = litert_torch.convert(module.eval(), _inputs(length))
+    ids, mask = _inputs(length)  # keyword inputs and dict outputs keep the contract's tensor names
+    model = litert_torch.convert(module.eval(), sample_kwargs={"input_ids": ids, "attention_mask": mask})
     model.export(str(path))
     return path
 
@@ -95,12 +96,10 @@ class TFLite:
 
         self.interpreter = Interpreter(model_path=str(path), num_threads=threads)
         self.runner = self.interpreter.get_signature_runner()
-        self.inputs = list(self.runner.get_input_details())
-        self.outputs = sorted(self.runner.get_output_details())
+        self.outputs = sorted(self.runner.get_output_details())  # embedding, slot_logits
 
     def __call__(self, ids: np.ndarray, mask: np.ndarray) -> list[np.ndarray]:
-        args = dict(zip(self.inputs, (ids, mask)))
-        out = self.runner(**args)
+        out = self.runner(input_ids=ids, attention_mask=mask)
         return [out[k] for k in self.outputs]
 
 
