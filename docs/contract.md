@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Contract with the Veya app (draft, version 0.1)
+# Contract with the Veya app (draft, version 0.2)
 
 What a released understanding model promises the app, and what the app promises the model. Both repositories
 test against this document. Drafts may change freely; nothing ships until version 1 is agreed. The design is
@@ -44,7 +44,7 @@ examples: <phrase> | <phrase> | …
 | `veya-action-<version>.tflite` | Action encoder, int8 (sharing backbone weights where the runtime allows) |
 | `tokenizer.json` | Tokenizer, versioned with the model |
 | `actions.json` | Built-in action cards and their precomputed embeddings |
-| `labels.json` | Contract version, actions, slots, BIO tags, lexicon commit, calibration (temperature, abstain threshold) |
+| `labels.json` | Contract version, actions, slots, BIO tags, lexicon commit, calibration (temperature, abstain threshold, clarify margin) |
 | `card.md` | Model card and data card |
 | `SHA256SUMS` | Checksums; the app pins each file by SHA-256 |
 
@@ -67,7 +67,14 @@ examples: <phrase> | <phrase> | …
 | action | `embedding` | float32 `[1, 256]` | L2-normalised action-card embedding |
 
 Score = dot product of the two embeddings divided by the calibration temperature, softmax over the candidate
-actions. Veya abstains when the best probability is below the abstain threshold in `labels.json`.
+actions. From `labels.json`:
+
+- **abstain:** the best probability is below the abstain threshold, or `none` wins. Veya does nothing and says so.
+- **ask:** the best two are within the clarify margin of each other. Veya offers both as choices.
+- **act:** otherwise, with the best action.
+
+The model ranks actions and marks slot spans; it never selects a value from the user's data (see
+`architecture.md`).
 
 ## Budgets on the phone
 
