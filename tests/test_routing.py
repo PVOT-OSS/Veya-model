@@ -198,6 +198,79 @@ ROWS = {
             Row("call alex", "command.call.contact", "C saysWhenANameIsMissingOrUnclear"),
             Row("call bob", "command.call.contact", "C saysWhenANameIsMissingOrUnclear"),
             Row("directions to the station", "command.map", "C thePreferredAppWinsOverTheDefaultButNotOverANamedOne"),
+            Row("email", "compose.email", "C aMissingDetailIsAskedFor"),
+            Row("write an email", "compose.email", "C aMissingDetailIsAskedFor"),
+            Row("draft a text", "compose.message", "C aMissingDetailIsAskedFor"),
+            Row("compose a message to sam lee", "compose.message", "C aMissingDetailIsAskedFor"),
+            Row("email Sam Lee", "compose.email", "C contactsNeedPermissionFirst"),
+            Row("email sam@example.com", "compose.email.address", "C contactsNeedPermissionFirst"),
+            Row("email sam about the meeting tomorrow", "compose.email", "C emailsAContactWithTheSubjectAndTextReady"),
+            Row("draft an email to Alex Roy about the report", "compose.email", "C emailsAContactWithTheSubjectAndTextReady"),
+            Row(
+                "write an email to sam@example.com saying hi",
+                "compose.email.address",
+                "C emailsAContactWithTheSubjectAndTextReady",
+                slots={"to": "sam@example.com", "body": "hi"},
+            ),
+            Row("send an email about lunch to sam", "compose.email", "C emailsAContactWithTheSubjectAndTextReady"),
+            Row(
+                "email to Sam Lee about lunch",
+                "compose.email",
+                "C understandsEmailingToSomeoneAndAboutSomething",
+                slots={"to": "sam lee", "about": "lunch"},
+            ),
+            Row(
+                "email about lunch to sam",
+                "compose.email",
+                "C understandsEmailingToSomeoneAndAboutSomething",
+                slots={"to": "sam", "about": "lunch"},
+            ),
+            Row(
+                "send an email about the report",
+                "compose.email",
+                "C understandsEmailingToSomeoneAndAboutSomething",
+                slots={"to": None, "about": "the report"},
+            ),
+            Row("email from sam", None, "C understandsEmailingToSomeoneAndAboutSomething"),
+            Row("Email Sam, about lunch", "compose.email", "C aCommaAfterTheNameOrAddressIsNotPartOfIt", slots={"to": "sam"}),
+            Row(
+                "Email pat@example.org, saying hi",
+                "compose.email.address",
+                "C aCommaAfterTheNameOrAddressIsNotPartOfIt",
+                slots={"to": "pat@example.org"},
+            ),
+            Row("Draft a text to Mom, saying hi", "compose.message", "C aCommaAfterTheNameOrAddressIsNotPartOfIt", slots={"to": "mom"}),
+            Row(
+                "Write an email to Pat@Example.org saying I'll be late tonight",
+                "compose.email.address",
+                "C aTypedAddressIsUsedAsItIs",
+            ),
+            Row("email Mom", "compose.email", "C saysWhenNoEmailAddressIsKnown"),
+            Row("email alex about dinner", "compose.email", "C saysWhenNoEmailAddressIsKnown"),
+            Row("email sam@example.com about lunch", "compose.email.address", "C anEmailWithNoMailAppSaysSo"),
+            Row(
+                "draft a text to mom saying I'm late",
+                "compose.message",
+                "C draftsATextAndAsksForTheWordsWhenMissing",
+                slots={"to": "mom", "body": "i'm late"},
+            ),
+            Row(
+                "write a text to 555 0100 saying hi",
+                "command.text",
+                "C draftsATextAndAsksForTheWordsWhenMissing",
+                slots={"number": "555 0100", "subject": "hi"},
+            ),
+            Row(
+                "Draft a text to Mom saying: Could you call me back?!",
+                "compose.message",
+                "C aMessageKeepsTheWordsAndPunctuationTheUserTyped",
+            ),
+            Row(
+                "Email sam@example.com saying Would you like to come on Friday?",
+                "compose.email.address",
+                "C aMessageKeepsTheWordsAndPunctuationTheUserTyped",
+            ),
+            Row("emal sam lee", None, "C aNearMissSuggestsWritingAnEmailOrDraftingAText"),
         ],
     ),
     "X": (
@@ -249,6 +322,28 @@ class RoutingTest(unittest.TestCase):
         self.assertIn("context.vocabulary.messages", m.skipped)
         self.assertEqual("none", m.resolve("what did sam say").kind)
         self.assertEqual("context.vocabulary", m.resolve("my memos").intent)
+
+    def test_emails_go_to_names_or_typed_addresses(self):  # EmailCommand.match, Addresses.starts
+        m = english(**DEVICE_COMMANDS)
+        for text, address in [
+            ("email sam", False),
+            ("email sam@example.com", True),
+            ("email sam@example.com, about lunch", True),
+            ("email sam@example about lunch", False),  # no dot after the @: a name
+            ("email @example.com", False),
+        ]:
+            with self.subTest(text):
+                match = m.match(text, "compose.email")
+                self.assertEqual(not address, m.accepted(match))
+                self.assertEqual(address, m.accepted(m.match(text, "compose.email.address")))
+        self.assertFalse(m.accepted(m.match("email 555 0100", "compose.email")))
+        self.assertTrue(m.accepted(m.match("email", "compose.email")))
+        self.assertFalse(m.accepted(m.match("email", "compose.email.address")))
+
+    def test_drafts_go_to_names_and_numbers_to_command_text(self):  # DraftMessageCommand.match
+        m = english(**DEVICE_COMMANDS)
+        self.assertFalse(m.accepted(m.match("draft a text to +1 555 0100 saying hi", "compose.message")))
+        self.assertTrue(m.accepted(m.match("draft a text to mom saying hi", "compose.message")))
 
     def test_contacts_are_names_not_numbers(self):
         m = english(**DEVICE_COMMANDS)

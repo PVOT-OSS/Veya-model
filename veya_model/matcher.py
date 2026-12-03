@@ -84,6 +84,7 @@ CAPABILITY_INTENTS = (
     "command.text.contact",
     "compose.message",
     "compose.email",
+    "compose.email.address",
 )
 CONTEXT_INTENTS = (
     "context.vocabulary",
@@ -99,6 +100,10 @@ VEYA_ORDER = DEVICE_INTENTS + CAPABILITY_INTENTS + CONTEXT_INTENTS + SEARCH_INTE
 
 # Lexicon sections that are not intents of their own: `command.app` splits "… in <app>" off a subject.
 HELPERS = {"command.app": "splits a trailing app name off a command's subject; never resolved alone"}
+
+# Handlers with an id of their own that match another section's phrases. `EmailCommand.both` registers
+# two emailers on compose.email's phrases: one for contacts' names, one for typed addresses.
+SHARED_PHRASES = {"compose.email.address": "compose.email"}
 
 # Lists Veya fills at runtime instead of from the lexicon.
 PAGES = "pages"  # the words of every settings page OpenSettingsHandler knows
@@ -122,7 +127,7 @@ VOCABULARY_PHRASES = {
 }
 _VOCABULARY_INTENTS = frozenset(VOCABULARY_PHRASES) | frozenset(VOCABULARY_PHRASES.values())
 # Handlers that take the first phrase that matches instead of the most confident one.
-FIRST_PHRASE = _VOCABULARY_INTENTS
+FIRST_PHRASE = _VOCABULARY_INTENTS | {"summary.text"}
 
 # The platform adds English day and month names to these lists (java.time, Locale.ENGLISH).
 _PLATFORM_LISTS = {
@@ -465,6 +470,24 @@ HANDLER_CHECKS = (
         "ContactCommands.kt",
     ),
     HandlerCheck(
+        "compose.message",
+        "to, when present, must be a name: it may not start with a digit or + (command.text drafts to numbers)",
+        "yes",
+        "DraftMessageCommand.kt",
+    ),
+    HandlerCheck(
+        "compose.email",
+        "to, when present, must be a name, not an address, and may not start with a digit or +",
+        "yes",
+        "EmailCommand.kt (contact instance), Addresses.starts",
+    ),
+    HandlerCheck(
+        "compose.email.address",
+        "to must start with an email address",
+        "yes",
+        "EmailCommand.kt (address instance), Addresses.starts",
+    ),
+    HandlerCheck(
         "command.event",
         "subject, when present, must split into a title and a time",
         "no",
@@ -475,7 +498,13 @@ HANDLER_CHECKS = (
         "needs a type, flag or subject; the first matching phrase wins; the messages phrases join only "
         "when a type is a message word, and match as context.vocabulary",
         "yes",
-        "VocabularyHandler.kt",
+        "VocabularyHandler.kt, VocabularyPhrases.kt",
+    ),
+    HandlerCheck(
+        "summary.context",
+        "as context.vocabulary, with summary.context.messages as its messages phrases",
+        "yes",
+        "SummarizeContextHandler.kt, VocabularyPhrases.kt",
     ),
 )
 
@@ -500,6 +529,29 @@ def _is_digit(char: str) -> bool:
 
 def _is_letter(char: str) -> bool:
     return unicodedata.category(char).startswith("L")
+
+
+_RECIPIENTS = frozenset({"compose.message", "compose.email", "compose.email.address"})
+
+
+def _number_like(text: str) -> bool:
+    """What Veya's contact commands leave to the number commands: a value starting with a digit or +."""
+    return _is_digit(text[0]) or text[0] == "+"
+
+
+_ADDRESS = javaregex.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+
+
+def starts_with_address(text: str) -> bool:
+    """`Addresses.starts` (EmailCommand.kt): the first word, without trailing punctuation, is an address."""
+    end = text.find(" ")
+    end = len(text) if end < 0 else end
+    while end > 0 and not (_is_letter(text[end - 1]) or _is_digit(text[end - 1])):
+        end -= 1
+    at = text.find("@")
+    if at <= 0 or at >= end:
+        return False
+    return _ADDRESS.fullmatch(text[:end]) is not None
 
 
 class _Arithmetic:
@@ -595,12 +647,14 @@ class Matcher:
                 self.skipped[messages] = "no type is a message word (vocabulary.message)"
 
     def _ordered(self, intents: Collection[str] | None) -> list[str]:
-        known = [i for i in self.lexicon.intents if i not in HELPERS]
+        sections = self.lexicon.intents
+        known = [i for i in sections if i not in HELPERS]
+        known += [h for h, section in SHARED_PHRASES.items() if section in sections]
         if intents is not None:
-            unknown = set(intents) - set(self.lexicon.intents)
+            unknown = set(intents) - set(known) - set(HELPERS)
             if unknown:
                 raise KeyError(f"Not lexicon intents: {sorted(unknown)}")
-            known = [i for i in self.lexicon.intents if i in set(intents)]
+            known = [i for i in [*sections, *SHARED_PHRASES] if i in set(intents)]
         rank = {intent: index for index, intent in enumerate(VEYA_ORDER)}
         return sorted(known, key=lambda i: (rank.get(i, len(rank)), i))
 
@@ -622,7 +676,7 @@ class Matcher:
     def compile(self, intent: str) -> list[Phrase]:
         """The phrases of [intent] (helpers included), like `Lexicon.phrases(intent, lists)`."""
         out = []
-        for index, phrase in enumerate(self.lexicon.phrases[intent]):
+        for index, phrase in enumerate(self.lexicon.phrases[SHARED_PHRASES.get(intent, intent)]):
             slots: list[str] = []
             inner: dict[str, str] = {}
             regex = expand(phrase.pattern, self.words, slots, inner)
@@ -666,6 +720,14 @@ class Matcher:
                 start = found.start(name) + len(value) - len(value.lstrip())
                 slots[name] = value.strip()
                 spans[name] = (start, start + len(value.strip()))
+            if self.checks and intent in _RECIPIENTS and "to" in slots:
+                # EmailCommand and DraftMessageCommand drop what ends a name without being part of it.
+                value = slots["to"].rstrip()
+                while value and not (_is_letter(value[-1]) or _is_digit(value[-1])):
+                    value = value[:-1]
+                if value:
+                    slots["to"] = value
+                    spans["to"] = (spans["to"][0], spans["to"][0] + len(value))
             if vocabulary and self.checks and not any(k in slots for k in ("type", "flag", "subject")):
                 continue
             best = Match(intent, phrase.confidence, phrase.index, norm, slots, spans)
@@ -683,8 +745,16 @@ class Matcher:
     def accepted(self, match: Match) -> bool:
         """Whether the mirrored handler checks keep [match]."""
         subject = match.slots.get("subject")
+        to = match.slots.get("to")
         if match.intent in ("command.call.contact", "command.text.contact"):
-            return subject is not None and not (_is_digit(subject[0]) or subject[0] == "+")
+            return subject is not None and not _number_like(subject)
+        if match.intent == "compose.message":
+            return to is None or not _number_like(to)
+        if match.intent in ("compose.email", "compose.email.address"):
+            address = match.intent == "compose.email.address"
+            if address != (to is not None and starts_with_address(to)):
+                return False
+            return address or to is None or not _number_like(to)
         if match.intent == "math.convert":
             source, target = match.slots.get("source"), match.slots.get("target")
             return source is not None and target is not None and self._units.convertible(source, target)
