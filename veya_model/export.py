@@ -2,19 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exports a trained run as the release files in docs/contract.md and measures size and CPU latency.
 
-    .venv/bin/python -m veya_model.export runs/proto --out exports/proto
+    .venv/bin/python -m veya_model.export runs/p21 --out exports/phase-2.1 --version 0.2.0
 
 Writes to `--out`:
 
 | File | How |
 | --- | --- |
-| `veya-request-<version>.tflite`, `veya-action-<version>.tflite` | litert-torch, then int8 weights with ai-edge-quantizer (`dynamic_wi8_afp32`: int8 weights, float activations) |
+| `veya-encoders-<version>.tflite` | one LiteRT file with two signatures, `request` and `action`, sharing the backbone's weights (litert-torch), then int8 weights with ai-edge-quantizer (`dynamic_wi8_afp32`) |
 | `*-float.tflite` | the same before quantisation, for comparison |
-| `*.onnx`, `*-int8.onnx` | ONNX (torch.onnx), int8 with onnxruntime's dynamic quantisation |
-| `tokenizer.json`, `actions.json`, `labels.json`, `SHA256SUMS` | as in the contract; embeddings in `actions.json` come from the int8 action encoder |
-| `export.json` | sizes, agreement with the PyTorch model, test top-1 with the int8 files, latency on this machine |
+| `veya-request-<version>.onnx`, `veya-action-<version>.onnx` (+ `-int8`) | ONNX fallback (torch.onnx; onnxruntime dynamic int8) |
+| `tokenizer.json`, `actions.json`, `labels.json`, `SHA256SUMS` | as in the contract; embeddings in `actions.json` come from the int8 `action` signature |
+| `export.json` | sizes, agreement with the PyTorch model, test top-1 with the int8 file, latency on this machine |
 
-Latency is single-threaded on this machine's CPU, not a phone: one request through the request encoder plus
+Latency is single-threaded on this machine's CPU, not a phone: one request through the request signature plus
 scoring 1,000 cached action embeddings, p50 and p99 over many runs.
 """
 
@@ -37,7 +37,7 @@ from veya_model.encoder import CARD_LENGTH, REQUEST_LENGTH, ActionModel, Request
 from veya_model.pairs import GENERATED, Data
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTRACT = "0.3"
+CONTRACT = "0.4"
 
 
 def _contract_version() -> str:
@@ -55,12 +55,16 @@ def _inputs(length: int) -> tuple[torch.Tensor, torch.Tensor]:
     return ids, mask
 
 
-def to_tflite(module: torch.nn.Module, length: int, path: Path) -> Path:
+def to_tflite(modules: dict[str, tuple[torch.nn.Module, int]], path: Path) -> Path:
+    """One .tflite with a signature per module ({name: (module, input length)}), weights shared."""
     import litert_torch
 
-    ids, mask = _inputs(length)  # keyword inputs and dict outputs keep the contract's tensor names
-    model = litert_torch.convert(module.eval(), sample_kwargs={"input_ids": ids, "attention_mask": mask})
-    model.export(str(path))
+    builder = None
+    for name, (module, length) in modules.items():
+        ids, mask = _inputs(length)  # keyword inputs and dict outputs keep the contract's tensor names
+        kwargs = {"input_ids": ids, "attention_mask": mask}
+        builder = (litert_torch if builder is None else builder).signature(name, module.eval(), sample_kwargs=kwargs)
+    builder.convert().export(str(path))
     return path
 
 
@@ -89,14 +93,15 @@ def quantize_onnx(source: Path, target: Path) -> Path:
 
 
 class TFLite:
-    """Runs a .tflite file on LiteRT's CPU interpreter; outputs keyed by order of the PyTorch outputs."""
+    """Runs one signature of a .tflite file on LiteRT's CPU interpreter; outputs in sorted name order
+    (embedding, needs_writer, slot_logits)."""
 
-    def __init__(self, path: Path, threads: int = 1):
+    def __init__(self, path: Path, signature: str, threads: int = 1):
         from ai_edge_litert.interpreter import Interpreter
 
         self.interpreter = Interpreter(model_path=str(path), num_threads=threads)
-        self.runner = self.interpreter.get_signature_runner()
-        self.outputs = sorted(self.runner.get_output_details())  # embedding, slot_logits
+        self.runner = self.interpreter.get_signature_runner(signature)
+        self.outputs = sorted(self.runner.get_output_details())
 
     def __call__(self, ids: np.ndarray, mask: np.ndarray) -> list[np.ndarray]:
         out = self.runner(input_ids=ids, attention_mask=mask)
@@ -154,10 +159,8 @@ def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     request, action = RequestModel(model), ActionModel(model)
     files = {
-        "request_float": out / f"veya-request-{version}-float.tflite",
-        "action_float": out / f"veya-action-{version}-float.tflite",
-        "request": out / f"veya-request-{version}.tflite",
-        "action": out / f"veya-action-{version}.tflite",
+        "float": out / f"veya-encoders-{version}-float.tflite",
+        "int8": out / f"veya-encoders-{version}.tflite",
         "request_onnx": out / f"veya-request-{version}.onnx",
         "action_onnx": out / f"veya-action-{version}.onnx",
         "request_onnx_int8": out / f"veya-request-{version}-int8.onnx",
@@ -172,25 +175,30 @@ def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
             report["errors"][name] = f"{type(e).__name__}: {e}"[:2000]
             print(f"{name} failed: {e}", file=sys.stderr)
 
-    attempt("tflite_request", lambda: to_tflite(request, REQUEST_LENGTH, files["request_float"]))
-    attempt("tflite_action", lambda: to_tflite(action, CARD_LENGTH, files["action_float"]))
-    if files["request_float"].exists():
-        attempt("quantize_request", lambda: quantize_tflite(files["request_float"], files["request"]))
-    if files["action_float"].exists():
-        attempt("quantize_action", lambda: quantize_tflite(files["action_float"], files["action"]))
-    attempt("onnx_request", lambda: to_onnx(request, REQUEST_LENGTH, files["request_onnx"], ["embedding", "slot_logits"]))
+    signatures = {"request": (request, REQUEST_LENGTH), "action": (action, CARD_LENGTH)}
+    attempt("tflite", lambda: to_tflite(signatures, files["float"]))
+    if files["float"].exists():
+        attempt("quantize", lambda: quantize_tflite(files["float"], files["int8"]))
+    attempt("onnx_request", lambda: to_onnx(request, REQUEST_LENGTH, files["request_onnx"],
+                                            ["embedding", "slot_logits", "needs_writer"]))
     attempt("onnx_action", lambda: to_onnx(action, CARD_LENGTH, files["action_onnx"], ["embedding"]))
     for side in ("request", "action"):
         if files[f"{side}_onnx"].exists():
             attempt(f"quantize_onnx_{side}", lambda s=side: quantize_onnx(files[f"{s}_onnx"], files[f"{s}_onnx_int8"]))
-
     report["sizes_bytes"] = {k: p.stat().st_size for k, p in files.items() if p.exists()}
 
-    # Runners for every file that exists
     runners: dict[str, Callable] = {}
-    for key, path in files.items():
-        if path.exists():
-            runners[key] = (TFLite if path.suffix == ".tflite" else Onnx)(path)
+    for key in ("float", "int8"):
+        if files[key].exists():
+            runners[f"request_{key}"] = TFLite(files[key], "request")
+            runners[f"action_{key}"] = TFLite(files[key], "action")
+    for key in ("request_onnx", "action_onnx", "request_onnx_int8", "action_onnx_int8"):
+        if files[key].exists():
+            runners[key] = Onnx(files[key])
+    if files["int8"].exists():
+        from ai_edge_litert.interpreter import Interpreter
+
+        report["signatures"] = Interpreter(model_path=str(files["int8"])).get_signature_list()
 
     # Agreement with PyTorch on real requests and cards
     test = data.splits["test"]
@@ -201,30 +209,37 @@ def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
     with torch.no_grad():
         ref_q = model.request(torch.from_numpy(rid).long(), torch.from_numpy(rmask).long())[0].numpy()
         ref_a = model.action(torch.from_numpy(cid).long(), torch.from_numpy(cmask).long()).numpy()
+        ref_w = torch.sigmoid(model.request_features(torch.from_numpy(rid).long(), torch.from_numpy(rmask).long())[2]).numpy()
     report["cosine_to_pytorch"] = {}
     for key, run_fn in runners.items():
         is_request = key.startswith("request")
         ids, mask, ref = (rid, rmask, ref_q) if is_request else (cid, cmask, ref_a)
-        cos = [cosine(embedding_of(run_fn(ids[i : i + 1], mask[i : i + 1])), ref[i]) for i in range(len(ids))]
-        report["cosine_to_pytorch"][key] = {"min": round(min(cos), 5), "mean": round(float(np.mean(cos)), 5)}
+        outs = [run_fn(ids[i : i + 1], mask[i : i + 1]) for i in range(len(ids))]
+        cos = [cosine(embedding_of(o), ref[i]) for i, o in enumerate(outs)]
+        entry = {"min": round(min(cos), 5), "mean": round(float(np.mean(cos)), 5)}
+        if is_request:
+            writer = [float(next(x for x in o if x.size == 1).reshape(-1)[0]) for o in outs]
+            entry["needs_writer_max_abs_diff"] = round(float(np.max(np.abs(np.array(writer) - ref_w))), 5)
+        report["cosine_to_pytorch"][key] = entry
 
-    # Test top-1 with each pair of (request, action) files, on the first [rows] test rows
-    actions = [c["action"] for c in data.cards]
+    # Test top-1 (cards and none) with each format, on the first [rows] test rows
+    none_score = model.none_score.item()
+    actions = [c["action"] for c in data.cards] + ["none"]
     subset = test[:rows] if rows else test
     sid, smask = padded(tok, [r["text"] for r in subset], REQUEST_LENGTH)
     gold = [r["action"] for r in subset]
     report["test_top1"] = {"rows": len(subset)}
     with torch.no_grad():
         q = model.request(torch.from_numpy(sid).long(), torch.from_numpy(smask).long())[0].numpy()
-    report["test_top1"]["pytorch"] = _top1(q, ref_a, actions, gold)
-    pairs = {"tflite_float": ("request_float", "action_float"), "tflite_int8": ("request", "action"),
+    report["test_top1"]["pytorch"] = _top1(q, ref_a, none_score, actions, gold)
+    pairs = {"tflite_float": ("request_float", "action_float"), "tflite_int8": ("request_int8", "action_int8"),
              "onnx_float": ("request_onnx", "action_onnx"), "onnx_int8": ("request_onnx_int8", "action_onnx_int8")}
     cache_embeddings = None
     for name, (rk, ak) in pairs.items():
         if rk in runners and ak in runners:
             a = np.concatenate([embedding_of(runners[ak](cid[i : i + 1], cmask[i : i + 1])) for i in range(len(cid))])
             q = np.concatenate([embedding_of(runners[rk](sid[i : i + 1], smask[i : i + 1])) for i in range(len(sid))])
-            report["test_top1"][name] = _top1(q, a, actions, gold)
+            report["test_top1"][name] = _top1(q, a, none_score, actions, gold)
             if name == "tflite_int8":
                 cache_embeddings = a
     if cache_embeddings is None:
@@ -249,29 +264,38 @@ def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
     # Release files from the contract
     tok.save(str(out / "tokenizer.json"))
     (out / "actions.json").write_text(json.dumps(
-        [{**c, "embedding": [round(float(x), 6) for x in e]} for c, e in zip(data.cards, cache_embeddings)],
+        [{k: c[k] for k in ("action", "says", "slots", "examples", "text")}
+         | {"embedding": [round(float(x), 6) for x in e]} for c, e in zip(data.cards, cache_embeddings)],
         ensure_ascii=False) + "\n", encoding="utf-8")
     metrics = json.loads((run / "metrics.json").read_text()) if (run / "metrics.json").exists() else {}
-    veya = tomllib.loads((ROOT / "veya.toml").read_text(encoding="utf-8"))
+    veya = tomllib.loads((ROOT / "veya.toml").read_text(encoding="utf-8"))["veya"]
+    calibration = {k: v for k, v in metrics.get("calibration", {}).items() if k != "utility_weights"}
     labels = {
         "contract": _contract_version(),
-        "lexicon_commit": veya.get("veya", veya).get("commit") if isinstance(veya.get("veya", veya), dict) else None,
-        "actions": actions,
+        "model_version": version,
+        "lexicon_commit": veya["commit"],
+        "actions": [c["action"] for c in data.cards],
         "slots": sorted({s["name"] for c in data.cards for s in c["slots"]}),
         "tags": tags,
-        "calibration": metrics.get("calibration", {}),
+        "signatures": {"request": {"inputs": ["input_ids", "attention_mask"], "length": REQUEST_LENGTH,
+                                   "outputs": ["embedding", "slot_logits", "needs_writer"]},
+                       "action": {"inputs": ["input_ids", "attention_mask"], "length": CARD_LENGTH,
+                                  "outputs": ["embedding"]}},
+        "calibration": calibration | {"none_score": round(none_score, 6)},
+        "needs_writer_threshold": 0.5,
         "prototype": True,
     }
     (out / "labels.json").write_text(json.dumps(labels, indent=2) + "\n", encoding="utf-8")
-    shipped = [files["request"], files["action"], out / "tokenizer.json", out / "actions.json", out / "labels.json"]
+    shipped = [files["int8"], out / "tokenizer.json", out / "actions.json", out / "labels.json"]
     (out / "SHA256SUMS").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in shipped if p.exists()))
     report["release_bytes"] = sum(p.stat().st_size for p in shipped if p.exists())
     (out / "export.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
 
 
-def _top1(q: np.ndarray, a: np.ndarray, actions, gold) -> float:
-    pred = (q @ a.T).argmax(1)
+def _top1(q: np.ndarray, a: np.ndarray, none_score: float, actions, gold) -> float:
+    scores = np.concatenate([q @ a.T, np.full((len(q), 1), none_score, dtype=np.float32)], 1)
+    pred = scores.argmax(1)
     return round(100.0 * sum(actions[p] == g for p, g in zip(pred, gold)) / max(1, len(gold)), 2)
 
 
@@ -290,7 +314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("run", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--data", type=Path, default=GENERATED)
-    parser.add_argument("--version", default="0.1.0-proto")
+    parser.add_argument("--version", default="0.2.0-proto")
     parser.add_argument("--rows", type=int, default=0, help="test rows for the top-1 check (0: all)")
     args = parser.parse_args(argv)
     report = export(args.run, args.out, Data.load(args.data), args.version, args.rows)

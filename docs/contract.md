@@ -49,11 +49,10 @@ examples: <request> | <request> | …
 
 | File | Content |
 | --- | --- |
-| `veya-request-<version>.tflite` | Request encoder + slot tagger, int8 |
-| `veya-action-<version>.tflite` | Action encoder, int8 (sharing backbone weights where the runtime allows) |
-| `tokenizer.json` | Tokenizer, versioned with the model |
-| `actions.json` | Built-in action cards and their precomputed embeddings |
-| `labels.json` | Contract version, actions, slots, BIO tags, lexicon commit, calibration (temperature, abstain threshold, clarify margin) |
+| `veya-encoders-<version>.tflite` | Both encoders in one LiteRT file, int8 weights, sharing the backbone: signature `request` (request encoder, slot tagger, needs_writer) and signature `action` (action encoder) |
+| `tokenizer.json` | Tokenizer, versioned with the model (lower-case WordPiece, Hugging Face `tokenizers` format) |
+| `actions.json` | Veya's built-in action cards (`action`, `says`, `slots`, `examples`, `text`) and their embeddings from the `action` signature |
+| `labels.json` | Contract version, model version, lexicon commit, actions in `actions.json` order, slots, BIO tags, signatures, calibration (`temperature`, `none_score`, `abstain_threshold`, `clarify_margin`), `needs_writer_threshold` |
 | `card.md` | Model card and data card |
 | `SHA256SUMS` | Checksums; the app pins each file by SHA-256 |
 
@@ -63,23 +62,26 @@ examples: <request> | <request> | …
   removed, wake words removed only at the start, edge punctuation stripped). The normaliser is part of the
   contract and tested in both repositories.
 - Optional context tokens, prepended as text: `[hour:<0-23>] [app:<package>] [unread:<0|1>]`. A model must give
-  the same answer, within tolerance, when they are absent.
-- `input_ids`, `attention_mask`: int32 `[1, 64]`, padded.
+  the same answer, within tolerance, when they are absent. (Not trained yet.)
+- Tokenisation: `[CLS]` + WordPiece pieces + `[SEP]`, truncated keeping the final `[SEP]`, padded with `[PAD]` (id 0).
+- `request`: `input_ids`, `attention_mask` int32 `[1, 64]`. `action`: the same, `[1, 128]`.
 
 ## Outputs
 
-| Model | Output | Shape | Meaning |
+| Signature | Output | Shape | Meaning |
 | --- | --- | --- | --- |
 | request | `embedding` | float32 `[1, 256]` | L2-normalised request embedding |
 | request | `slot_logits` | float32 `[1, 64, tags]` | BIO tag scores per token |
 | request | `needs_writer` | float32 `[1, 1]` | Probability the request asks for open-ended text (route to the writer) |
 | action | `embedding` | float32 `[1, 256]` | L2-normalised action-card embedding |
 
-Score = dot product of the two embeddings divided by the calibration temperature, softmax over the candidate
-actions. From `labels.json`:
+Scores are the dot products of the request embedding with every cached card embedding, plus one more score for
+`none`: `labels.json`'s `none_score`, a constant. `none` is no card; it wins when no card scores above it. Divide
+all scores by the calibration temperature and take the softmax over the cards and `none`. Then:
 
-- **abstain:** the best probability is below the abstain threshold, or `none` wins. Veya does nothing and says so.
-- **ask:** the best two are within the clarify margin of each other. Veya offers both as choices.
+- **abstain:** `none` wins, or the best probability is below the abstain threshold. Veya does nothing and says so
+  (and may offer the writer when `needs_writer` is at least `needs_writer_threshold`).
+- **ask:** the best two cards are within the clarify margin of each other. Veya offers both as choices.
 - **act:** otherwise, with the best action.
 
 The model ranks actions and marks slot spans; it never selects a value from the user's data (see
