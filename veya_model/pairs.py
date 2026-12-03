@@ -163,10 +163,20 @@ class BroadCards:
 def routing(normalize: Callable[[str], str]) -> list[dict]:
     """The sentences Veya's own tests route (`tests/test_routing.py`), normalised like Veya's `Utterance`, each
     labelled with the card it belongs to or `none`. They train as a fixed component (rows of held-out actions
-    excepted) and are the regression suite the model must not break."""
+    excepted) and are the regression suite the model must not break.
+
+    A test that expects nothing builds an engine with only some handlers; the model always sees every card. Such
+    a row is relabelled with what the full app's rules answer ("search for dinner" is nothing to the context
+    handlers alone but a phone search in Veya), when they answer clearly and through a fully mirrored handler;
+    its engine is then `full`."""
     sys.path.insert(0, str(ROOT))
     from tests.test_routing import ROWS
 
+    from veya_model.expand import SlotValues
+    from veya_model.matcher import HANDLER_CHECKS, english
+
+    unsure = {c.intent for c in HANDLER_CHECKS if c.mirrored != "yes"}
+    full = english(lists=SlotValues().lists())
     out, seen = [], set()
     for group, (_, rows) in ROWS.items():
         for row in rows:
@@ -174,10 +184,17 @@ def routing(normalize: Callable[[str], str]) -> list[dict]:
             if not text or text in seen:
                 continue
             seen.add(text)
-            action = card_action(row.intent) if row.intent else NONE
+            action, engine = (card_action(row.intent) if row.intent else NONE), group
+            if row.intent is None:
+                found = full.resolve(row.text, veto=row.veto or None)
+                if found.kind == "matched" and found.intent not in unsure:
+                    action, engine = card_action(found.intent), FULL_ENGINE
             out.append({"text": text, "action": action, "source": ROUTING, "origin": row.source, "slots": None,
-                        "raw": row.text, "engine": group, "veto": list(row.veto)})
+                        "raw": row.text, "engine": engine, "veto": list(row.veto)})
     return out
+
+
+FULL_ENGINE = "full"
 
 
 def routing_engines() -> dict[str, dict]:
@@ -185,7 +202,9 @@ def routing_engines() -> dict[str, dict]:
     sys.path.insert(0, str(ROOT))
     from tests.test_routing import ROWS
 
-    return {group: options for group, (options, _) in ROWS.items()}
+    from veya_model.expand import SlotValues
+
+    return {group: options for group, (options, _) in ROWS.items()} | {FULL_ENGINE: {"lists": SlotValues().lists()}}
 
 
 # ---------------------------------------------------------------------------------------------

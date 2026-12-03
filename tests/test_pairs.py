@@ -100,6 +100,8 @@ class PoolTest(unittest.TestCase):
         rows = {r["text"]: r for r in routing(str.lower)}
         self.assertEqual("compose.email", rows["email sam@example.com"]["action"])
         self.assertEqual("none", rows["tell me a joke"]["action"])
+        self.assertEqual(("search.phone", "full"), (rows["search for dinner"]["action"], rows["search for dinner"]["engine"]))
+        self.assertEqual("none", rows["answer 42"]["action"])  # math's own check is not mirrored
 
     def test_writer_labels(self):
         label = WriterLabels()
