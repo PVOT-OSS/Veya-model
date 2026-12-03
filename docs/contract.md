@@ -3,61 +3,85 @@ SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Contract with the Veya app (draft, version 0)
+# Contract with the Veya app (draft, version 0.1)
 
-What a released task model promises the app, and what the app promises the model. Both repositories test
-against this document. Version 0 is a draft: nothing ships until version 1 is agreed.
+What a released understanding model promises the app, and what the app promises the model. Both repositories
+test against this document. Drafts may change freely; nothing ships until version 1 is agreed. The design is
+explained in `architecture.md`.
 
 ## Labels come from Veya's lexicon
 
-- **Intents** are the `[intent id]` sections of Veya's `lexicon/<language>.lex` at the pinned commit
-  (`veya.toml`), e.g. `command.timer`, `calendar.next`, `talk.greeting`.
+- **Actions** for built-in features are the `[intent id]` sections of Veya's `lexicon/<language>.lex` at the
+  pinned commit (`veya.toml`), e.g. `command.timer`, `calendar.next`, `talk.greeting`, plus `none` (out of scope).
 - **Slots** are the `{slot}` names used in those phrases, e.g. `subject`, `number`, `source`, `target`.
-- The model also predicts the special intent `none` (out of scope) so Veya can abstain.
-- A model release lists the exact intent and slot vocabularies it was trained on (`labels.json`). The app
-  refuses a model whose intents it does not have handlers for.
+- A release lists the actions and slots it was trained with (`labels.json`). The app ignores cached actions it
+  has no handler for, and the model never invents actions: it only ranks the cards it is given.
+
+## Action cards
+
+The text the action encoder reads. One per action, UTF-8, at most 128 tokens:
+
+```
+action: <id>
+says: <display name>
+slots: <slot> (<kind>), …
+examples: <phrase> | <phrase> | …
+```
+
+- Built-in cards are generated from the lexicon by this repository (`actions.json` in a release) and rebuilt by
+  Veya with the same rules, so both sides agree byte for byte (tested in both repositories).
+- SDK cards are built by Veya on the phone from what a third-party app declares: display name, description,
+  slots with kinds, 3–10 example phrases. Same format, same encoder.
+- Cards never contain user data.
 
 ## Files in a release
 
 | File | Content |
 | --- | --- |
-| `veya-encoder-<version>.tflite` | The encoder with all heads, int8 |
+| `veya-request-<version>.tflite` | Request encoder + slot tagger, int8 |
+| `veya-action-<version>.tflite` | Action encoder, int8 (sharing backbone weights where the runtime allows) |
 | `tokenizer.json` | Tokenizer, versioned with the model |
-| `labels.json` | Contract version, intents, slots, BIO tags, lexicon commit |
+| `actions.json` | Built-in action cards and their precomputed embeddings |
+| `labels.json` | Contract version, actions, slots, BIO tags, lexicon commit, calibration (temperature, abstain threshold) |
 | `card.md` | Model card and data card |
-| `SHA256SUMS` | Checksums; the app pins the model file by SHA-256 |
+| `SHA256SUMS` | Checksums; the app pins each file by SHA-256 |
 
 ## Inputs
 
-- Text is normalised the same way as Veya's `Utterance` (lowercase, curly apostrophes to straight,
-  fillers and leading wake words removed) before tokenisation. The normaliser is part of the contract and
-  tested in both repositories; here it is `Normalizer` in `veya_model/matcher.py` (`docs/matcher.md`).
-- `input_ids`: int32 `[1, 64]`, padded; `attention_mask`: int32 `[1, 64]`.
+- Requests are normalised exactly like Veya's `Utterance` (lowercase, curly apostrophes to straight, fillers
+  removed, wake words removed only at the start, edge punctuation stripped). The normaliser is part of the
+  contract and tested in both repositories.
+- Optional context tokens, prepended as text: `[hour:<0-23>] [app:<package>] [unread:<0|1>]`. A model must give
+  the same answer, within tolerance, when they are absent.
+- `input_ids`, `attention_mask`: int32 `[1, 64]`, padded.
 
 ## Outputs
 
-| Head | Shape | Meaning |
-| --- | --- | --- |
-| `intent_logits` | float32 `[1, intents]` | One score per intent in `labels.json`, including `none` |
-| `slot_logits` | float32 `[1, 64, tags]` | BIO tag scores per token |
-| `needs_writer` | float32 `[1, 1]` | Probability that the request needs the writer (open text) |
-| `embedding` | float32 `[1, 256]` | L2-normalised sentence embedding for search and the personal layer |
+| Model | Output | Shape | Meaning |
+| --- | --- | --- | --- |
+| request | `embedding` | float32 `[1, 256]` | L2-normalised request embedding |
+| request | `slot_logits` | float32 `[1, 64, tags]` | BIO tag scores per token |
+| request | `needs_writer` | float32 `[1, 1]` | Probability the request asks for open-ended text (route to the writer) |
+| action | `embedding` | float32 `[1, 256]` | L2-normalised action-card embedding |
 
-Reply ranking and summary scoring use `embedding` against candidate embeddings; their exact heads are
-decided in version 1.
+Score = dot product of the two embeddings divided by the calibration temperature, softmax over the candidate
+actions. Veya abstains when the best probability is below the abstain threshold in `labels.json`.
 
 ## Budgets on the phone
 
-- p99 ≤ 3 ms per request on Pixel 7 CPU (LiteRT, int8), measured with Veya's benchmark harness.
-- File ≤ 8 MB. No allocation per request beyond the interpreter's buffers.
+- Request: p99 ≤ 3 ms on a Pixel 7 CPU (LiteRT, int8), including scoring against 1,000 cached actions.
+- Action card: ≤ 20 ms each, done once when an app is installed or updated.
+- All files together ≤ 8 MB. No allocation per request beyond the interpreter's buffers and one score array.
 
 ## How the app uses it
 
-The model ranks; Veya decides. The app keeps its exact phrase rules: when they match, they win. The
-model is consulted when no phrase matches or several do, and its intent is used only above a calibrated
-confidence. Slots the model finds are checked by Veya's own parsers (times, durations, numbers) before use.
+The model ranks; Veya decides. Veya runs its exact phrase rules first and keeps their answer when they match.
+The model is consulted when no rule matches or several tie, and its action is used only above the calibrated
+threshold. Slot spans the model finds go through Veya's own parsers (times, durations, numbers, names) before
+anything runs. The personal layer adds the user's corrected requests as extra embeddings per action, stored by
+Veya, never sent anywhere.
 
 ## Versioning
 
-Any change to inputs, outputs, normalisation or label rules is a new contract version. A model release
+Any change to inputs, outputs, card format, normalisation or label rules is a new contract version. A release
 names its contract version; Veya names the versions it accepts.
