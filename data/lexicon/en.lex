@@ -168,6 +168,7 @@ thurs = 4
 [intent device.battery]
 0.95 ((what's|what is|how much|show|check)( is)? )?((my|the) )?(phone )?battery( (level|percentage|status|life|charge))?( (left|remaining|now))?
 0.95 how much (charge|battery)( do i have| is)?( left)?
+0.95 (find|search for|look up)( my| the)?( phone)? battery (level|percentage|status|life|charge)
 0.7 .*\bbattery\b.*
 
 [words torch.light]
@@ -246,10 +247,6 @@ airplane | airplane mode | flight mode
 # What connected apps share
 # ---------------------------------------------------------------------------------------------
 
-[intent context.search]
-0.8 (search|look in|find in) (my )?{app=[\p{L}\p{N} ]+?} for {query=.+}
-0.75 (search|find|look up)( for)? {query}( in my apps)?
-
 [words vocabulary.filler]
 any | show | show me | find | list | get | give me | search | search for | do i have | do i have any | are there | are there any | what are | what are my | my | all | all my | the | latest | recent
 
@@ -311,7 +308,8 @@ in | on | with | using | via | through
 [intent command.web]
 0.95 (search the web|search online|web search|search the internet|google something)
 0.95 search (the )?(web|internet|online) for {subject}
-0.95 (search|look up|search for) {subject} (online|on the web|on the internet)
+0.95 (search for|search|look up) {subject} (online|on the web|on the internet|on google)
+0.95 search google for {subject}
 0.95 web search( for)? {subject}
 0.9 google {subject}
 
@@ -699,3 +697,121 @@ veya | there | buddy | friend
 [intent talk.goodbye]
 0.95 (bye+|goodbye|good night|see you|see ya|later|cya)( <talk.name>)?
 
+# ---- Search everything on the phone: apps, settings, contacts, calendar, connected apps
+
+[words search.everywhere]
+phone | device | everything | everywhere
+
+[words search.article]   # dropped before what to look for: "find my notes" looks for "notes"
+my | the | a | an
+
+[words search.source.apps]   # "search my <word> for" narrows the search to one place
+apps | applications
+[words search.source.settings]
+settings
+[words search.source.contacts]
+contacts | people
+[words search.source.calendar]
+calendar | events | agenda | schedule
+
+# <scopes> are the search.source.* words; {app} may also name a connected app, never "for …".
+# <pages> are the settings.page.* words: "search for battery" is a search, not a battery question.
+# A request without anything to look for ("search my phone") asks what to search for.
+[intent search.phone]
+0.9 (search|look through|look in|go through) (my |the )?<search.everywhere> for {query=.+}
+0.9 (search|look through|look in|go through) (my |the )?<search.everywhere>( for)?
+0.9 (search for|search|find|look up|look for) (<search.article> )?{query=.+?} (on|in) (my |the )?<search.everywhere>
+0.85 (search for|search|find|look up|look for) (<search.article> )?{query=.+?} in (my |the )?{app=<scopes>}
+0.85 (search for|search|find|look up|look for) {query=<pages>}( settings)?
+0.8 (search|look in|find in) (my )?{app=(?!for )[\p{L}\p{N} ]+?} for {query=.+}
+0.8 (search for|search|find|look up|look for) (<search.article> )?{query=.+?} in (my |the )?{app=[\p{L}\p{N} ]+?}( app)?
+0.8 (search for|search|find|look up|look for)
+0.75 (search|find|look up)( for)? (<search.article> )?{query}( in my apps)?
+
+# ---- Summaries: pasted text, or what connected apps share
+
+[words summary.stop]   # words that say little about what a text is about
+a | an | the | and | or | but | nor | so | yet | if | then | than | that | this | these | those
+i | me | my | mine | myself | we | us | our | ours | you | your | yours | he | him | his | she
+her | hers | it | its | they | them | their | theirs | what | which | who | whom | whose
+am | is | are | was | were | be | been | being | have | has | had | having | do | does | did
+doing | will | would | shall | should | can | could | may | might | must | ought
+i'm | i've | i'll | i'd | you're | you've | you'll | you'd | he's | she's | it's | we're
+we've | we'll | they're | they've | they'll | that's | there's | here's | what's | let's
+don't | doesn't | didn't | isn't | aren't | wasn't | weren't | won't | wouldn't | can't
+cannot | couldn't | shouldn't | haven't | hasn't | hadn't
+of | in | on | at | by | for | with | about | against | between | into | through | during
+before | after | above | below | to | from | up | down | out | off | over | under | again
+further | once | here | there | when | where | why | how | all | any | both | each | few
+more | most | other | some | such | no | not | only | own | same | too | very | just | also
+as | until | while | because | s | t | now | ever | even | still | much | many | well
+really | quite | rather | like | get | got | one | ok | okay | oh | yes | yeah
+
+[words summary.abbreviation]   # a dot after these doesn't end a sentence
+mr | mrs | ms | dr | prof | sr | jr | st | vs | etc | e.g | i.e | approx | fig | inc | ltd
+
+[words summary.verb]
+summarize | summarise | sum up | tl;dr | tldr | recap | condense
+
+[intent summary.text]   # the text follows; bare phrases first so they ask for it
+# "the gist of" is one group so that "the" and "of" alone don't make a request look close
+0.8 <summary.verb>(?: (?:this|that|it|the following|for me))*
+0.8 (?:give me |what's |what is |tell me )?(?:the gist|the short version|the summary)(?: of(?: (?:this|that|it|the following))?)?
+# one request word at most, so pasted text that starts with "This …" keeps it
+0.8 <summary.verb>(?: for me)?(?: (?:this|that|the following))?(?: for me)?:? {text=.+}
+0.8 (?:give me |what's |what is |tell me )?(?:the gist of|the short version of|the summary of)(?: (?:this|that|the following))?:? {text=.+}
+
+# <types> and <flags> are the words connected apps teach Veya, as in context.vocabulary.
+[intent summary.context]   # a colon starts pasted text, never a subject
+0.95 <summary.verb>(?: <vocabulary.filler>)*(?: {flag=<flags>})? {type=<types>}(?: <vocabulary.link> {subject=[^:]+?})?(?: in (?:my )?{app=[\p{L}\p{N} ]+?}(?: app)?)?
+0.95 (?:give me |what's |what is |tell me )?(?:the gist of|the short version of|the summary of)(?: <vocabulary.filler>)*(?: {flag=<flags>})? {type=<types>}(?: <vocabulary.link> {subject=[^:]+?})?(?: in (?:my )?{app=[\p{L}\p{N} ]+?}(?: app)?)?
+
+[intent summary.context.messages]
+0.95 <summary.verb>(?: <vocabulary.filler>)* {flag=<flags>}
+0.95 <summary.verb> what {subject} (?:said|sent|wrote)(?: me)?
+
+# ---------------------------------------------------------------------------------------------
+# ---- Composing: emails, message drafts and quick replies. Veya opens the app with the text
+# ready; nothing is sent without the user.
+# ---------------------------------------------------------------------------------------------
+
+[words compose.body.lead]   # "email sam saying …": dropped before the text
+saying | that says | to say | that
+
+[intent compose.email]   # {to} is a contact's name or an address; "email from sam" is a search
+0.95 (?:email|e-mail)
+0.95 (?:email|e-mail|mail)(?: to)? (?!(?:to|from|about|regarding|re) ){to}(?: (?:about|regarding|re) {about})?(?: (?:saying|that says|to say|that):? {body})?
+0.9 (?:email|e-mail|mail) (?:about|regarding) {about} to {to}
+0.9 (?:email|e-mail|mail) (?:about|regarding) {about}(?: (?:saying|that says|to say|that):? {body})?
+0.95 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)?
+0.95 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? to {to}(?: (?:about|regarding|re) {about})?(?: (?:saying|that says|to say|that):? {body})?
+0.9 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? (?:about|regarding) {about} to {to}
+0.9 (?:write|draft|compose|send|start|create)(?: me)?(?: an?| the)? (?:email|e-mail|mail)(?: message)? (?:about|regarding) {about}(?: (?:saying|that says|to say|that):? {body})?
+
+[intent compose.message]   # a contact's name; asks for the words when they are missing
+0.95 (?:draft|compose|write|prepare)(?: me)?(?: an?| the)? (?:text|message|sms|text message)
+0.95 (?:draft|compose|write|prepare)(?: me)?(?: an?| the)? (?:text|message|sms|text message) (?:to|for) {to}(?: (?:saying|that says|to say|that):? {body})?
+
+[intent command.text]   # drafts to a number
+0.95 (?:draft|compose|write|prepare)(?: me)?(?: an?| the)? (?:text|message|sms|text message) (?:to|for) {number=\+?[\d(][\d ()-]*\d}(?:(?: saying| that says| to say| that)?:? {subject})?
+
+[intent compose.reply]   # {to} is who sent the message, as the connected apps name them
+0.95 (?:reply|respond|answer|write back)
+0.95 (?:reply|respond|answer|write back) to {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
+0.95 (?:what should|what can|what do|how should|how do|how can) i (?:reply|respond|answer|say|write|text)(?: back)? to {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
+0.95 (?:suggest|give me|help me with|help me write)(?: a| an| some)? (?:reply|replies|response|responses|answer|answers) (?:to|for) {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
+0.9 help me (?:reply|respond|answer) to {to}(?:'s(?:(?: last| latest| new)? (?:message|text))?)?
+
+# Cues in a message that pick the suggested replies when no on-device writer is loaded.
+[words reply.cue.question.mark]   # anywhere in the message
+? | ¿
+[words reply.cue.question]   # at the start of the message
+are you | do you | can you | could you | will you | would you | did you | have you | is it | is there | shall we | should we | want to | wanna | when | where | what | why | how | which | who
+[words reply.cue.thanks]
+thanks | thank you | thank u | thx | ty | cheers | appreciate it
+[words reply.cue.sorry]
+sorry | apologies | my bad | i apologise | i apologize
+[words reply.cue.plans]
+tonight | tomorrow | today | later | this evening | this weekend | weekend | meet | meet up | dinner | lunch | breakfast | coffee | drinks | party | movie | o'clock | free | plans | come over
+[words reply.cue.greeting]   # at the start of the message
+hi | hey | hello | good morning | good evening | morning | yo

@@ -216,13 +216,11 @@ ROWS = {
             # VocabularyHandler reports its messages phrases as context.vocabulary; the label is the phrase's.
             Row("what did Sam say", "context.vocabulary.messages", "X understandsPeopleAndApps", slots={"subject": "sam"}),
             Row("unread texts in Notes", "context.vocabulary", "X understandsPeopleAndApps"),
-            Row("search texts for dinner", "context.vocabulary", "X aDeclaredTypeWinsOverPlainSearch"),
-            Row("search for dinner", "context.search", "X aDeclaredTypeWinsOverPlainSearch"),
-            Row("search spotify for jazz", "context.search", "X aDeclaredTypeWinsOverPlainSearch"),
+            Row("search texts for dinner", "context.vocabulary", "X aDeclaredTypeIsUnderstood"),
+            Row("search for dinner", None, "X aDeclaredTypeIsUnderstood"),  # search.phone isn't in this engine
             Row("why do messages fail to send", None, "X leavesOpenQuestionsAlone"),
             Row("show my recipes", None, "X leavesOpenQuestionsAlone"),
             Row("any new texts", "context.vocabulary", "X understandsAnAppsWordsWhileItIsDisconnected"),
-            Row("search for milk", "context.search", "X plainSearchStillWorksAcrossApps"),
         ],
     ),
 }  # fmt: skip

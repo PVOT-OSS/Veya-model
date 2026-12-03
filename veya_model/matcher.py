@@ -41,9 +41,10 @@ _SLOT = re.compile(r"[a-z][a-zA-Z0-9]*")
 ACCEPT_THRESHOLD = 0.6
 AMBIGUITY_MARGIN = 0.1
 
-# The order Veya registers its handlers in (`DeviceHandlers`, `CapabilityCommands`, `ContextHandlers`),
-# which orders candidates of equal confidence. Intents not listed here follow, sorted.
-VEYA_ORDER = (
+# Handler groups in the order Veya registers them (`AssistantModule.kt`: `DeviceHandlers`,
+# `CapabilityCommands`, `ContextHandlers`, `PhoneSearch`, `QuickReplyHandler`), as Veya's tests build
+# engines from them. The order breaks ties between candidates of equal confidence.
+DEVICE_INTENTS = (
     "device.battery",
     "device.torch.on",
     "device.torch.off",
@@ -64,6 +65,8 @@ VEYA_ORDER = (
     "talk.help",
     "talk.wellbeing",
     "talk.goodbye",
+)
+CAPABILITY_INTENTS = (
     "command.timer",
     "command.alarm",
     "command.alarms",
@@ -79,15 +82,20 @@ VEYA_ORDER = (
     "command.audio",
     "command.call.contact",
     "command.text.contact",
-    "context.search",
+    "compose.message",
+    "compose.email",
+)
+CONTEXT_INTENTS = (
     "context.vocabulary",
     "context.vocabulary.messages",
+    "summary.text",
+    "summary.context",
+    "summary.context.messages",
 )
-
-# Handler groups as Veya's tests build them, for resolving against the same set of handlers.
-DEVICE_INTENTS = VEYA_ORDER[:20]
-CAPABILITY_INTENTS = VEYA_ORDER[20:35]
-CONTEXT_INTENTS = VEYA_ORDER[35:]
+SEARCH_INTENTS = ("search.phone",)
+REPLY_INTENTS = ("compose.reply",)
+# Intents not listed here follow, sorted.
+VEYA_ORDER = DEVICE_INTENTS + CAPABILITY_INTENTS + CONTEXT_INTENTS + SEARCH_INTENTS + REPLY_INTENTS
 
 # Lexicon sections that are not intents of their own: `command.app` splits "… in <app>" off a subject.
 HELPERS = {"command.app": "splits a trailing app name off a command's subject; never resolved alone"}
@@ -108,7 +116,10 @@ _MESSAGE_WORDS = "vocabulary.message"
 # Handlers built on `VocabularyPhrases.kt`: their own phrases, then (only when a declared type is a
 # message word) their messages section's. The first phrase that captures a type, flag or subject wins,
 # and Veya answers it under the handler's id; the label here stays the phrase's own section.
-VOCABULARY_PHRASES = {"context.vocabulary": "context.vocabulary.messages"}
+VOCABULARY_PHRASES = {
+    "context.vocabulary": "context.vocabulary.messages",
+    "summary.context": "summary.context.messages",
+}
 _VOCABULARY_INTENTS = frozenset(VOCABULARY_PHRASES) | frozenset(VOCABULARY_PHRASES.values())
 # Handlers that take the first phrase that matches instead of the most confident one.
 FIRST_PHRASE = _VOCABULARY_INTENTS

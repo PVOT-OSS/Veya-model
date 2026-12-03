@@ -78,7 +78,6 @@ class SlotValues:
         "date.until": {"subject": ("christmas", "halloween", "the 25th of december")},
         "date.which": {"subject": ("3 weeks from now", "halloween", "christmas eve")},
         "calendar.day": {"subject": ("tomorrow", "today", "friday")},
-        "context.search": {"app": ("spotify", "notes")},
         "context.vocabulary": {"subject": ("sam", "groceries"), "app": ("messages", "notes")},
         "context.vocabulary.messages": {"subject": ("sam", "alex")},
     }

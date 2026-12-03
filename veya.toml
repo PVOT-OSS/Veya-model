@@ -6,8 +6,8 @@
 [veya]
 repository = "https://github.com/PVOT-OSS/Veya"
 local_checkout = "../Veya"
-commit = "4a4c6479692095f7b740e1ad07caf4f03639e638"
+commit = "ff4403375e970333db829eb7df6044150580fd40"
 lexicon_dir = "understanding/src/main/resources/org/prauga/assistant/understanding/lexicon"
 
 [files]
-"en.lex" = "8e173ab376cda923b8902ba6a8ee840c83acde363734281230594d2eeb72d18c"
+"en.lex" = "6fc76f15cdf51bd22d6e0d47f19ffba85b301c6ee3796136bef4513c919b0873"
