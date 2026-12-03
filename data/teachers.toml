@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Teacher models (docs/data-policy.md, "Teachers"), pinned by revision and by the SHA-256 of every file read.
+# Teachers run offline during training and are never shipped; they score, they never write training text.
+
+[multilingual-e5-small]
+licence = "MIT"
+url = "https://huggingface.co/intfloat/multilingual-e5-small"
+revision = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+download = "https://huggingface.co/intfloat/multilingual-e5-small/resolve/{revision}/{file}"
+max_length = 128
+notes = "Embedding teacher for distilling request-card similarities (ONNX export from the model's own repository)."
+
+[multilingual-e5-small.files]
+"onnx/model.onnx" = "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665"
+"onnx/tokenizer.json" = "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"

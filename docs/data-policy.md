@@ -41,6 +41,10 @@ teachers, all Apache-2.0 or MIT:
 | mmBERT-small | MIT | distillation teacher for the encoder (never shipped) |
 | multilingual-e5-small | MIT | embedding teacher, offline only (never shipped) |
 
+Teachers whose weights are loaded (the encoder teachers) are pinned in `data/teachers.toml` by revision and by
+the SHA-256 of every file read, and `veya_model/teacher.py` refuses any model that is not on this list. An
+embedding teacher only scores how close a request is to a card; it never writes training text.
+
 **Never** use output from Jev, OpenAI, Anthropic or the Gemini API (their terms forbid training competing
 models), or from Llama-family models (models trained on their output must carry the Llama name). Gemma 3
 outputs are avoided; prefer Gemma 4.
