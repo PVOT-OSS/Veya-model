@@ -118,14 +118,14 @@ Expander: 3887 sentences kept, 467 dropped by the matcher, 9261 repeats. Cleanin
 
 ## Hard negatives
 
-From Veya's lexicon only (`veya_model/negatives.py`): `confusable` (other actions whose phrases match the request), `slot_kind` (the request's card with one slot's kind swapped), `near_miss` (one slot value swapped so Veya's rules answer differently, labelled with that answer).
+From Veya's lexicon only (`veya_model/negatives.py`): `confusable` (other actions whose phrases match the request), `slot_kind` (the request's card with one slot's kind swapped), `near_miss` (one slot value swapped so Veya's rules answer differently, labelled with that answer), `excluded` (a word the phrase refuses put before a slot, "email from sam", labelled likewise).
 
-| Split | confusable | slot_kind | near_miss |
-| --- | ---: | ---: | ---: |
-| train | 18043 | 6269 | 465 |
-| validation | 2878 | 910 | 35 |
-| test | 4113 | 1183 | 92 |
-| test_unseen | 411 | 404 | 18 |
+| Split | confusable | slot_kind | near_miss | excluded |
+| --- | ---: | ---: | ---: | ---: |
+| train | 18043 | 6269 | 465 | 37 |
+| validation | 2878 | 910 | 35 | 1 |
+| test | 4113 | 1183 | 92 | 3 |
+| test_unseen | 411 | 404 | 18 | 58 |
 
 Most confusable pairs: `compose.email`→`math.convert` 294, `compose.reply`→`math.convert` 188, `summary.context`→`summary.text` 160, `search.phone`→`math.convert` 140, `summary.text`→`math.convert` 117, `command.text`→`command.text.contact` 80, `command.text`→`math.convert` 76, `command.map`→`search.phone` 62, `command.web`→`search.phone` 57, `command.event`→`math.convert` 50, `context.vocabulary`→`search.phone` 49, `command.map`→`math.convert` 43.
 
@@ -151,11 +151,11 @@ Word n-gram overlap of each evaluation set with everything training sees (train 
 | validation | snips | 611 | 0 | 360 (58.9%) | 23 (3.8%) | 13 (2.1%) | 6 (1.0%) |
 | validation | veya-lexicon | 340 | 0 | 219 (64.4%) | 100 (29.4%) | 81 (23.8%) | 62 (18.2%) |
 | validation | negatives | 35 | 0 | 17 (48.6%) | 1 (2.9%) | 2 (5.7%) | 1 (2.9%) |
-| test | all | 7154 | 0 | 4039 (56.5%) | 638 (8.9%) | 551 (7.7%) | 391 (5.5%) |
+| test | all | 7154 | 0 | 4040 (56.5%) | 639 (8.9%) | 552 (7.7%) | 392 (5.5%) |
 | test | clinc150 | 4322 | 0 | 2601 (60.2%) | 269 (6.2%) | 220 (5.1%) | 117 (2.7%) |
 | test | massive | 2034 | 0 | 945 (46.5%) | 230 (11.3%) | 208 (10.2%) | 182 (8.9%) |
 | test | snips | 292 | 0 | 161 (55.1%) | 7 (2.4%) | 8 (2.7%) | 3 (1.0%) |
-| test | veya-lexicon | 506 | 0 | 332 (65.6%) | 132 (26.1%) | 115 (22.7%) | 89 (17.6%) |
+| test | veya-lexicon | 506 | 0 | 333 (65.8%) | 133 (26.3%) | 116 (22.9%) | 90 (17.8%) |
 | test | negatives | 92 | 0 | 28 (30.4%) | 3 (3.3%) | 12 (13.0%) | 3 (3.3%) |
 | test_unseen | all | 568 | 0 | 151 (26.6%) | 10 (1.8%) | 12 (2.1%) | 10 (1.8%) |
 | test_unseen | clinc150 | 133 | 0 | 19 (14.3%) | 6 (4.5%) | 6 (4.5%) | 6 (4.5%) |
@@ -168,14 +168,14 @@ Word n-gram overlap of each evaluation set with everything training sees (train 
 | --- | --- |
 | `cards.json` | `f530bca010fd4e98ee336a2c0009684603dc3ae9d0e0a46bf61fa176aa9c01fc` |
 | `train.jsonl` | `4e2af1fd9b7a2b1526915591d9bbc432285593304684ad6c077e2e826de1b07d` |
-| `negatives_train.jsonl` | `16624712dff417df6f9af2a1a81c00e4313d395803c309eb06a1745c6b87d669` |
+| `negatives_train.jsonl` | `5535f2ad366dc40a065e1afb84e76b5b9d65a9ddea7e7d579b6e2b1aa9f0abdb` |
 | `validation.jsonl` | `33569292ee4cc577b0e5de313a6cce9377fbe6e7e1e3d8374f11b7b892042517` |
-| `negatives_validation.jsonl` | `0193ee83ef0e40b389f80b65ae60635937f648a8fbbcef639a088435d34d31ee` |
+| `negatives_validation.jsonl` | `6de78a0c148e5d944cc0efb41a810a944c9e14b0b8b9d6ee84374e368ecb2835` |
 | `test.jsonl` | `7c8d1968cdce0089ad5eab0ab9fd546a0a6eebdc4b8483190234acd04cf5c74c` |
-| `negatives_test.jsonl` | `75cd979b77be8fdac7851e60d1f0bed1b916ea249068d718d5e503c51100b5f4` |
+| `negatives_test.jsonl` | `d2634b041c8a10e6864d5adce8117dfdbb0ea4c003183770005e6ba729fa4fed` |
 | `test_unseen.jsonl` | `b979a00cc55ab1bd5bc61be708ecbb8207d71444de7a546188114b0f25e453d9` |
-| `negatives_test_unseen.jsonl` | `34745f1b53526ca9280937e7594dc3966cb51cd6067a4d1b6c8ca98f9ce333b5` |
+| `negatives_test_unseen.jsonl` | `13f7f5d36740bcbef09c665dd8aef71cf8df6009e4123093d7c381628909b22f` |
 | `ambiguous_train.jsonl` | `c8d6d65e3c56918bfe0eb05db6d63025ff3b7cbc69b2840efb4fe53ef8d0e8a9` |
 | `ambiguous_validation.jsonl` | `922dee3d1ec1042fda447b3446a93c24043eae30e0402c1cdd5a1e77d38f5489` |
 | `ambiguous_test.jsonl` | `dee7acfd36ff1f234b779bef38d3ab909fa02f952b45c34551e1469e5abb0f23` |
-| `report.json` | `6a611cd16991c92ec61553d03faacc570c0daa9f867e5a88df9d2d3977a1c139` |
+| `report.json` | `4ec0cf9475da7ee30b00104418834ee3a8038f9a126a58809682196b600cba14` |

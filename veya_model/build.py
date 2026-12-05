@@ -312,7 +312,8 @@ def data_card(b: Build, sums: Mapping[str, str], root: Path = ROOT) -> str:
         "",
         "From Veya's lexicon only (`veya_model/negatives.py`): `confusable` (other actions whose phrases match the "
         "request), `slot_kind` (the request's card with one slot's kind swapped), `near_miss` (one slot value "
-        "swapped so Veya's rules answer differently, labelled with that answer).",
+        "swapped so Veya's rules answer differently, labelled with that answer), `excluded` (a word the phrase refuses "
+        "put before a slot, \"email from sam\", labelled likewise).",
         "",
         "| Split | " + " | ".join(KINDS) + " |",
         "| --- | " + " | ".join("---:" for _ in KINDS) + " |",

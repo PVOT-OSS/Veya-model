@@ -10,11 +10,13 @@ from veya_model.dataset import DEFAULT_HELD_OUT, Row, veya_rows
 from veya_model.expand import SlotValues, expander
 from veya_model.negatives import (
     CONFUSABLE,
+    EXCLUDED,
     NEAR_MISS,
     SLOT_KIND,
     UNSURE,
     confusable,
     confusion,
+    excluded,
     near_miss,
     negatives,
     value_pool,
@@ -62,7 +64,7 @@ class NegativesTest(unittest.TestCase):
 
     def test_every_kind_is_made(self):
         made = Counter(n.kind for n in self.negs)
-        self.assertEqual({CONFUSABLE, SLOT_KIND, NEAR_MISS}, set(made))
+        self.assertEqual({CONFUSABLE, SLOT_KIND, NEAR_MISS, EXCLUDED}, set(made))
 
     def test_slot_kind_negatives_alter_only_a_kind(self):
         for negative in (n for n in self.negs if n.kind == SLOT_KIND):
@@ -87,6 +89,20 @@ class NegativesTest(unittest.TestCase):
         row = self.row("email sam@example.com", "compose.email.address")
         miss = near_miss(self.matcher, row, ["sam lee"], self.allowed, random.Random(0))
         self.assertEqual(("email sam lee", "compose.email"), (miss.text, miss.action))
+
+    def test_a_refused_word_before_the_name_is_no_email(self):
+        row = self.row("email sam", "compose.email")
+        row = Row(row.text, row.action, row.source, row.template, "compose.email#1", row.slots)
+        found = [excluded(self.matcher, row, self.allowed | {NONE}, random.Random(k)) for k in range(5)]
+        self.assertEqual({("email from sam", NONE, "compose.email")}, {(n.text, n.action, n.negative) for n in found})
+        self.assertFalse([n for n in self.negs if n.kind == EXCLUDED and n.action == NONE])  # none isn't allowed
+
+    def test_refused_words_that_keep_the_answer_make_nothing(self):
+        row = self.row("call mom", "command.call.contact")
+        row = Row(row.text, row.action, row.source, row.template, "command.call.contact#0", row.slots)
+        for k in range(5):
+            n = excluded(self.matcher, row, self.allowed | {NONE}, random.Random(k))
+            self.assertTrue(n is None or n.action != "command.call.contact")
 
     def test_excluded_templates_are_not_taught(self):
         misses = [n for n in self.negs if n.kind == NEAR_MISS]
