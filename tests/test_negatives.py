@@ -90,6 +90,14 @@ class NegativesTest(unittest.TestCase):
         miss = near_miss(self.matcher, row, ["sam lee"], self.allowed, random.Random(0))
         self.assertEqual(("email sam lee", "compose.email"), (miss.text, miss.action))
 
+    def test_battery_and_find_my_phone_are_always_look_alikes(self):
+        battery = [n for n in self.negs if n.kind == CONFUSABLE and n.action == "device.battery"]
+        found = [n for n in self.negs if n.kind == CONFUSABLE and n.action == "device.find"]
+        self.assertTrue(battery and found)
+        self.assertEqual({"device.find"}, {n.negative for n in battery if n.negative == "device.find"})
+        self.assertEqual({n.text for n in battery}, {n.text for n in battery if n.negative == "device.find"})
+        self.assertEqual({n.text for n in found}, {n.text for n in found if n.negative == "device.battery"})
+
     def test_a_refused_word_before_the_name_is_no_email(self):
         row = self.row("email sam", "compose.email")
         row = Row(row.text, row.action, row.source, row.template, "compose.email#1", row.slots)

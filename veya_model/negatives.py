@@ -6,7 +6,7 @@ Three kinds, each a look-alike wrong answer for one request:
 
 - `confusable`: another action whose phrases also match the request (the matcher's candidates, rejected by
   confidence, a handler check or the ambiguity margin), then the actions most often confused with the
-  request's action over all generated sentences. Catch-all phrases that are a lone free slot (math's 0.7
+  request's action over all generated sentences. Pairs in `PAIRED` (seen on a phone) always come first. Catch-all phrases that are a lone free slot (math's 0.7
   `{subject}`) match everything and are not counted.
 - `slot_kind`: the request's own action card with one slot's kind swapped for another kind ("subject (a
   time)" on the timer card): the same action, holding the wrong kind of value.
@@ -40,6 +40,9 @@ NEAR_MISS = "near_miss"
 EXCLUDED = "excluded"
 KINDS = (CONFUSABLE, SLOT_KIND, NEAR_MISS, EXCLUDED)
 MAX_CONFUSABLE = 3
+# Look-alikes the matcher can't report because no phrase of one matches the other's requests, found on a phone:
+# phase 2.1 opened Find Hub for "is my phone charged" (device.find for a battery question, a costly act).
+PAIRED = {"device.battery": ("device.find",), "device.find": ("device.battery",)}
 NEAR_MISS_TRIES = 6
 # Intents whose handlers make checks the matcher doesn't fully mirror: a near miss is never labelled with
 # them, since Veya might decline it ("ring 8 pm" matches math.calculate's catch-all but doesn't evaluate).
@@ -94,7 +97,7 @@ def confusable(
 ) -> list[str]:
     """Up to MAX_CONFUSABLE wrong actions for [row]: those matching its text first, then its action's most
     confused ones."""
-    out: list[str] = []
+    out: list[str] = [other for other in PAIRED.get(row.action, ()) if other in allowed]
     for match in _rivals(matcher, row):
         other = card_action(match.intent)
         if other in allowed and other not in out:
