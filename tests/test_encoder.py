@@ -161,3 +161,29 @@ class TeachersTest(unittest.TestCase):
         with mock.patch.object(train, "teacher_embeddings", side_effect=lambda n, *rest: fake[n]):
             both = real("a,b", ["x", "y", "z"], "request", 1)
         self.assertTrue(torch.allclose(both @ both.T, ((a @ a.T) + (b @ b.T)) / 2, atol=1e-6))
+
+
+@unittest.skipUnless(HAS_TORCH, "training requirements not installed")
+class CardViewTest(unittest.TestCase):
+    def test_a_card_at_the_mean_of_its_examples_costs_nothing(self):
+        from types import SimpleNamespace
+
+        from veya_model.pairs import teacher_view
+        from veya_model.train import Trainer
+
+        torch.manual_seed(2)
+        tok = encoder.train_tokenizer(TEXTS + ["record a video", "film a clip", "say goodbye", "bye", "see you"], 200)
+        model = DualEncoder(Config(vocab=tok.get_vocab_size(), dim=32, layers=1, heads=2, ff=64, tags=3,
+                                   embedding=16, scope=1)).eval()
+        cards = ["action: a\nsays: Record a video\nslots: none\nexamples: record a video | film a clip",
+                 "action: b\nsays: Say goodbye\nslots: none\nexamples: bye | see you"]
+        self.assertEqual(teacher_view(cards[0]), ["record a video", "film a clip"])
+        fake = SimpleNamespace(s=SimpleNamespace(view_cards=8), rng=random.Random(0), tok=tok, model=model)
+        targets = []
+        for c in cards:
+            ids, mask, _ = encoder.encode(tok, teacher_view(c), 64)
+            with torch.no_grad():
+                targets.append(F.normalize(model.request_parts(ids, mask)["semantic"].mean(0), dim=-1))
+        a = torch.cat([torch.stack(targets) * 0.8, torch.full((2, 1), 0.6)], 1)
+        self.assertAlmostEqual(Trainer._card_view(fake, cards, a).item(), 0.0, places=5)
+        self.assertGreater(Trainer._card_view(fake, cards, a.flip(0)).item(), 0.0)

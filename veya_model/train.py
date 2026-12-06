@@ -116,8 +116,11 @@ class Settings:
     rkd_temperature: float = 0.05  # the student's; the teacher's is kd_temperature
     rkd_sets: str = ""  # phase 2.3: words and phrases from phrases.SETS ("words,wordnet,dialogue") instead of rkd_vocabulary
     rkd_cap: int = 0  # ... at most this many per set (0: all)
+    tokenizer_phrases: str = ""  # stage 1 from scratch: also train the tokenizer on these phrase sets
     scope: int = 0  # 1: the embedding's last dimension is a learned in-scope score (encoder.DualEncoder)
     scope_weight: float = 0.0  # ... also trained directly: in scope (a card is the target) or not, in Veya batches
+    view_weight: float = 0.0  # a card's embedding follows the mean of its own examples read as requests (detached)
+    view_cards: int = 8  # ... for this many of a step's cards
     card_drop: float = 0.0  # stage 3: share of seen cards no row of the batch targets, dropped from its candidates
     minimal_pairs: float = 0.0  # stage 3: share of Veya rows joined by a near-identical request of another action
     kd_weight: float = 0.5
@@ -328,6 +331,11 @@ class Trainer:
         else:
             corpus = [r["text"] for r in train] + [r["text"] for r in self.routing] + self.pool.texts()
             corpus += self.broad_pool.texts()
+            if s.tokenizer_phrases:  # words of the distillation phrases get pieces of their own
+                from veya_model import phrases
+
+                corpus += phrases.build(s.tokenizer_phrases.split(","), phrases.evaluated(data.splits),
+                                        s.teacher.split(",")[0] or "multilingual-e5-small", s.rkd_cap, s.seed)
             self.tok = encoder.train_tokenizer(corpus, s.vocab)
             config = Config(vocab=self.tok.get_vocab_size(), dim=s.dim, layers=s.layers, heads=s.heads, ff=s.ff,
                             tags=len(self.tags), teacher=width, scope=s.scope)
@@ -393,6 +401,11 @@ class Trainer:
         parts = {"contrastive": loss.item()}
         total = loss
 
+        if self.s.view_weight:
+            view = self._card_view(card_texts, a)
+            parts["view"] = view.item()
+            total = total + self.s.view_weight * view
+
         if self.s.scope_weight and req["scope_logit"] is not None and self._scope_supervised:
             inside = (target[:, n_cards] < 0.5).float()
             scope = F.binary_cross_entropy_with_logits(req["scope_logit"], inside)
@@ -438,6 +451,24 @@ class Trainer:
         return total, parts
 
     _scope_supervised = False
+
+    def _card_view(self, card_texts: Sequence[str], a: torch.Tensor) -> torch.Tensor:
+        """1 - cosine between a card's semantic embedding and the mean of the student's own request embeddings
+        of its `says` and examples (`pairs.teacher_view`, slots filled), the target detached: the action
+        encoder learns to put a card where the requests it lists land, so a new card's place follows its
+        examples."""
+        chosen = self.rng.sample(range(len(card_texts)), min(self.s.view_cards, len(card_texts)))
+        views = [teacher_view(card_texts[i]) for i in chosen]
+        flat = [q for v in views for q in v]
+        with torch.no_grad():
+            ids, mask, _ = encoder.encode(self.tok, flat, REQUEST_LENGTH)
+            e = self.model.request_parts(ids, mask)["semantic"]
+        targets, at = [], 0
+        for v in views:
+            targets.append(F.normalize(e[at : at + len(v)].mean(0), dim=-1))
+            at += len(v)
+        semantic = F.normalize(a[chosen, :-1], dim=-1) if self.model.config.scope else a[chosen]
+        return (1 - (semantic * torch.stack(targets)).sum(-1)).mean()
 
     def broad_step(self):
         self._scope_supervised = False  # a public label's request is in scope among its own data set's cards
