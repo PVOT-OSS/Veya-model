@@ -26,7 +26,8 @@ MANIFEST = ROOT / "data/teachers.toml"
 CACHE = ROOT / "data/cache/teachers"
 DEFAULT = "multilingual-e5-small"
 # docs/data-policy.md, "Teachers": the embedding and distillation teachers this code may load.
-ALLOWED = {"multilingual-e5-small": "MIT", "mmbert-small": "MIT"}
+ALLOWED = {"multilingual-e5-small": "MIT", "multilingual-e5-base": "MIT", "multilingual-e5-large": "MIT",
+           "mmbert-small": "MIT"}
 
 
 class IntegrityError(RuntimeError):
@@ -84,6 +85,22 @@ class Teacher:
         self.tok = Tokenizer.from_file(str(folder / "tokenizer.json"))
         self.max_length = int(entry.get("max_length", 128))
         self.tok.enable_truncation(self.max_length)
+        self.prefixes = name.startswith("multilingual-e5")
+        self.torch = None
+        if entry.get("runtime") == "torch":  # a masked-language encoder: transformers, weights only, mean-pooled
+            import torch
+            from transformers import AutoConfig, AutoModel
+
+            torch.set_num_threads(threads)
+            config = AutoConfig.from_pretrained(str(folder))
+            model = AutoModel.from_config(config)
+            state = torch.load(folder / "pytorch_model.bin", map_location="cpu", weights_only=True)
+            state = {k.removeprefix("model."): v for k, v in state.items()}
+            missing, _ = model.load_state_dict(state, strict=False)
+            if missing:
+                raise IntegrityError(f"{name}: weights missing {missing[:5]}")
+            self.torch = model.eval()
+            return
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = threads
         self.session = onnxruntime.InferenceSession(str(folder / "model.onnx"), options, ["CPUExecutionProvider"])
@@ -92,7 +109,7 @@ class Teacher:
     def embed(self, texts: Sequence[str], kind: str, batch: int = 128):
         import numpy as np
 
-        prefix = {"request": "query: ", "card": "passage: "}[kind]
+        prefix = {"request": "query: ", "card": "passage: "}[kind] if self.prefixes else ""
         out = []
         order = sorted(range(len(texts)), key=lambda i: len(texts[i]))  # similar lengths share a batch
         for start in range(0, len(order), batch):
@@ -104,10 +121,17 @@ class Teacher:
             for j, e in enumerate(enc):
                 ids[j, : len(e.ids)] = e.ids
                 mask[j, : len(e.ids)] = 1
-            feed = {"input_ids": ids, "attention_mask": mask}
-            if "token_type_ids" in self.inputs:
-                feed["token_type_ids"] = np.zeros_like(ids)
-            hidden = self.session.run(None, feed)[0]
+            if self.torch is not None:
+                import torch
+
+                with torch.no_grad():
+                    hidden = self.torch(input_ids=torch.from_numpy(ids), attention_mask=torch.from_numpy(mask)
+                                        ).last_hidden_state.float().numpy()
+            else:
+                feed = {"input_ids": ids, "attention_mask": mask}
+                if "token_type_ids" in self.inputs:
+                    feed["token_type_ids"] = np.zeros_like(ids)
+                hidden = self.session.run(None, feed)[0]
             m = mask[:, :, None].astype(np.float32)
             pooled = (hidden * m).sum(1) / m.sum(1)
             out.append(pooled / np.linalg.norm(pooled, axis=1, keepdims=True))

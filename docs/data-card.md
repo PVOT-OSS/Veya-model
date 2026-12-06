@@ -162,6 +162,19 @@ Word n-gram overlap of each evaluation set with everything training sees (train 
 | test_unseen | veya-lexicon | 435 | 0 | 132 (30.3%) | 4 (0.9%) | 6 (1.4%) | 4 (0.9%) |
 | test_unseen | negatives | 18 | 0 | 12 (66.7%) | 0 (0.0%) | 2 (11.1%) | 0 (0.0%) |
 
+## Distillation inputs
+
+Not rows of this data set: unlabelled words and phrases a training run may embed with the teacher for relational distillation (`veya_model/phrases.py`, `--rkd-sets`), so that the student keeps the teacher's neighbours for words no training request contains. Normalised like requests, 1–12 words, and never equal to a validation or test request; `python3 -m veya_model.phrases` reports their n-gram overlap with the test splits.
+
+| Set | Source | Licence | Revision |
+| --- | --- | --- | --- |
+| words | whole words of the teacher's tokenizer vocabulary (`data/teachers.toml`) | MIT | pinned teacher |
+| wordnet | open-english-wordnet (english-wordnet-2025.xml.gz) | CC-BY-4.0 AND LicenseRef-WordNet | `2025-edition` |
+| dialogue | taskmaster (self-dialogs.json, woz-dialogs.json) | CC-BY-4.0 | `d92cb6af3005f1dc09c39e75e7daf4a04905e00b` |
+| dialogue | multiwoz (MultiWOZ_2.1.zip) | MIT | `fe0c8e65cfcd8462bd33c86e35f21addc84ca82b` |
+
+Attribution: Open English WordNet (McCrae et al.; CC BY 4.0) and Princeton WordNet (WordNet licence), Taskmaster-1 (Byrne et al., 2019; CC BY 4.0), MultiWOZ 2.1 (Eric et al., 2019; MIT).
+
 ## Files
 
 | File | SHA-256 |

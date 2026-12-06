@@ -353,6 +353,29 @@ def data_card(b: Build, sums: Mapping[str, str], root: Path = ROOT) -> str:
     for (split, source), o in b.contamination.items():
         cells = " | ".join(f"{_share(o.overlap[n], o.rows)} | {_share(o.covered[n], o.rows)}" for n in ns)
         lines.append(f"| {split} | {source} | {o.rows} | {o.exact} | {cells} |")
+    lines += [
+        "",
+        "## Distillation inputs",
+        "",
+        "Not rows of this data set: unlabelled words and phrases a training run may embed with the teacher for "
+        "relational distillation (`veya_model/phrases.py`, `--rkd-sets`), so that the student keeps the teacher's "
+        "neighbours for words no training request contains. Normalised like requests, 1–12 words, and never equal "
+        "to a validation or test request; `python3 -m veya_model.phrases` reports their n-gram overlap with the "
+        "test splits.",
+        "",
+        "| Set | Source | Licence | Revision |",
+        "| --- | --- | --- | --- |",
+        "| words | whole words of the teacher's tokenizer vocabulary (`data/teachers.toml`) | MIT | pinned teacher |",
+    ]
+    for set_name, source in (("wordnet", "open-english-wordnet"), ("dialogue", "taskmaster"), ("dialogue", "multiwoz")):
+        if source in manifest:
+            lines.append(f"| {set_name} | {source} ({', '.join(manifest[source].get('files', {}))}) | "
+                         f"{manifest[source]['licence']} | `{manifest[source].get('revision', '')}` |")
+    lines += [
+        "",
+        "Attribution: Open English WordNet (McCrae et al.; CC BY 4.0) and Princeton WordNet (WordNet licence), "
+        "Taskmaster-1 (Byrne et al., 2019; CC BY 4.0), MultiWOZ 2.1 (Eric et al., 2019; MIT).",
+    ]
     lines += ["", "## Files", "", "| File | SHA-256 |", "| --- | --- |"]
     lines += [f"| `{name}` | `{digest}` |" for name, digest in sums.items()]
     return "\n".join(lines) + "\n"

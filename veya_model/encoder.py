@@ -73,6 +73,7 @@ class Config:
     teacher: int = 0  # width of the teacher's embeddings for distillation heads (0: none); never exported
     max_length: int = CARD_LENGTH
     dropout: float = 0.1
+    scope: int = 0  # 1: the last embedding dimension carries a learned in-scope score (see DualEncoder)
 
     def save(self, path: Path) -> None:
         path.write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
@@ -137,6 +138,13 @@ def mean_pool(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
 
 
 class DualEncoder(nn.Module):
+    """With `scope`, the embeddings keep the contract's shape and dot-product scoring, but their last dimension is
+    no longer free: a request's is s = tanh(scope_head(pooled)), every card's the same learned constant c, and the
+    other 255 dimensions are the normalised semantic embedding scaled to keep unit length. A score is then
+    sqrt(1-s²)·sqrt(1-c²)·cos(semantic) + s·c: the request's in-scope score s moves all its card scores together
+    against `none`'s constant, without changing which card ranks first. `none` becomes a per-request decision
+    learned from out-of-scope requests, with no new output and nothing new for the app to compute."""
+
     def __init__(self, c: Config):
         super().__init__()
         self.config = c
@@ -151,13 +159,36 @@ class DualEncoder(nn.Module):
         if c.teacher:
             self.teach_request = nn.Linear(c.dim, c.teacher)
             self.teach_action = nn.Linear(c.dim, c.teacher)
+        if c.scope:
+            self.scope_head = nn.Linear(c.dim, 1)
+            nn.init.zeros_(self.scope_head.weight)
+            nn.init.zeros_(self.scope_head.bias)
+            self.scope_card = nn.Parameter(torch.tensor(0.5))  # c = tanh(scope_card)
+
+    def _with_scope(self, semantic: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
+        """[b, 255] unit semantic part and [b] scope in (-1, 1) -> [b, 256] unit embedding."""
+        return torch.cat([semantic * torch.sqrt(1.0 - s * s).unsqueeze(-1), s.unsqueeze(-1)], -1)
+
+    def request_parts(self, ids, mask) -> dict:
+        """Everything the request side computes: `embedding` (scored), `semantic` (the unit semantic embedding,
+        the embedding itself without scope), `scope_logit` (or None), `slot_logits`, `writer_logit`, `pooled`."""
+        x = self.backbone(ids, mask)
+        pooled = mean_pool(x, mask)
+        raw = self.request_head(pooled)
+        out = {"slot_logits": self.slot_head(x), "writer_logit": self.writer_head(pooled).squeeze(-1),
+               "pooled": pooled, "scope_logit": None}
+        if self.config.scope:
+            semantic = F.normalize(raw[:, :-1], dim=-1)
+            logit = self.scope_head(pooled).squeeze(-1)
+            out.update(semantic=semantic, scope_logit=logit, embedding=self._with_scope(semantic, torch.tanh(logit)))
+        else:
+            out["semantic"] = out["embedding"] = F.normalize(raw, dim=-1)
+        return out
 
     def request_features(self, ids, mask):
         """(embedding [b, 256], slot logits [b, n, tags], needs_writer logit [b], pooled backbone [b, dim])."""
-        x = self.backbone(ids, mask)
-        pooled = mean_pool(x, mask)
-        emb = F.normalize(self.request_head(pooled), dim=-1)
-        return emb, self.slot_head(x), self.writer_head(pooled).squeeze(-1), pooled
+        p = self.request_parts(ids, mask)
+        return p["embedding"], p["slot_logits"], p["writer_logit"], p["pooled"]
 
     def request(self, ids, mask):
         """(L2-normalised embedding [b, 256], slot logits [b, n, tags])."""
@@ -166,7 +197,11 @@ class DualEncoder(nn.Module):
 
     def action_features(self, ids, mask):
         pooled = mean_pool(self.backbone(ids, mask), mask)
-        return F.normalize(self.action_head(pooled), dim=-1), pooled
+        raw = self.action_head(pooled)
+        if self.config.scope:
+            c = torch.tanh(self.scope_card).expand(len(raw))
+            return self._with_scope(F.normalize(raw[:, :-1], dim=-1), c), pooled
+        return F.normalize(raw, dim=-1), pooled
 
     def action(self, ids, mask):
         return self.action_features(ids, mask)[0]
@@ -211,7 +246,7 @@ def load(out: Path) -> tuple[DualEncoder, Tokenizer, list[str]]:
     model = DualEncoder(Config.load(out / "config.json"))
     state = torch.load(out / "model.pt", map_location="cpu")
     missing, unexpected = model.load_state_dict(state, strict=False)
-    if unexpected or any(not k.startswith(("writer_head", "none_score")) for k in missing):
+    if unexpected or any(not k.startswith(("writer_head", "none_score", "scope_")) for k in missing):
         raise ValueError(f"{out}: model.pt does not fit config.json ({missing}, {unexpected})")
     model.eval()
     tok = Tokenizer.from_file(str(out / "tokenizer.json"))

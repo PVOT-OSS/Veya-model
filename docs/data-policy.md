@@ -38,8 +38,9 @@ teachers, all Apache-2.0 or MIT:
 | Qwen3 / Qwen3.5 (open weights) | Apache-2.0 | paraphrases, writer targets |
 | Gemma 4 (open weights) | Apache-2.0 | paraphrases, writer targets |
 | Granite 4.0 | Apache-2.0 | paraphrases |
-| mmBERT-small | MIT | distillation teacher for the encoder (never shipped) |
+| mmBERT-small (`mmbert-small`) | MIT | distillation teacher for the encoder (never shipped); measured in phase 2.3 and not used (a masked-language model, not a sentence encoder) |
 | multilingual-e5-small | MIT | embedding teacher, offline only (never shipped) |
+| multilingual-e5-base, multilingual-e5-large | MIT | embedding teachers, offline only (never shipped); not the `-instruct` variants, which were tuned on GPT-generated data |
 
 Teachers whose weights are loaded (the encoder teachers) are pinned in `data/teachers.toml` by revision and by
 the SHA-256 of every file read, and `veya_model/teacher.py` refuses any model that is not on this list. An

@@ -10,6 +10,7 @@ HAS_TORCH = all(importlib.util.find_spec(m) for m in ("torch", "tokenizers"))
 
 if HAS_TORCH:
     import torch
+    import torch.nn.functional as F
 
     from veya_model import encoder
     from veya_model.encoder import Config, DualEncoder, gelu
@@ -90,3 +91,73 @@ class LossTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAS_TORCH, "training requirements not installed")
+class ScopeTest(unittest.TestCase):
+    """The in-scope dimension (phase 2.3) keeps the contract: unit embeddings, dot-product scores, and the same
+    card first as the semantic part alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        torch.manual_seed(1)
+        cls.tok = encoder.train_tokenizer(TEXTS, vocab_size=200)
+        cls.model = DualEncoder(Config(vocab=cls.tok.get_vocab_size(), dim=32, layers=1, heads=2, ff=64, tags=3,
+                                       embedding=16, scope=1))
+        with torch.no_grad():
+            torch.nn.init.normal_(cls.model.scope_head.weight)
+        cls.model.eval()
+
+    def test_unit_length_and_cards_share_the_last_dimension(self):
+        ids, mask, _ = encoder.encode(self.tok, TEXTS[:4], 32)
+        with torch.no_grad():
+            parts = self.model.request_parts(ids, mask)
+            cards = self.model.action(ids, mask)
+        self.assertEqual(parts["embedding"].shape, (4, 16))
+        self.assertTrue(torch.allclose(parts["embedding"].norm(dim=-1), torch.ones(4), atol=1e-5))
+        self.assertTrue(torch.allclose(cards.norm(dim=-1), torch.ones(4), atol=1e-5))
+        self.assertTrue(torch.allclose(cards[:, -1], cards[0, -1].expand(4)))
+        self.assertTrue(torch.allclose(parts["embedding"][:, -1], torch.tanh(parts["scope_logit"])))
+
+    def test_scope_moves_every_card_score_together_and_keeps_the_ranking(self):
+        ids, mask, _ = encoder.encode(self.tok, TEXTS[:4], 32)
+        with torch.no_grad():
+            parts = self.model.request_parts(ids, mask)
+            cards = self.model.action(ids, mask)
+        scores = parts["embedding"] @ cards.T
+        semantic = parts["semantic"] @ F.normalize(cards[:, :-1], dim=-1).T
+        self.assertEqual(scores.argmax(1).tolist(), semantic.argmax(1).tolist())
+        s, c = parts["embedding"][:, -1:], cards[0, -1]
+        expected = torch.sqrt(1 - s * s) * torch.sqrt(1 - c * c) * semantic + s * c
+        self.assertTrue(torch.allclose(scores, expected, atol=1e-5))
+
+
+@unittest.skipUnless(HAS_TORCH, "training requirements not installed")
+class MinimalPairsTest(unittest.TestCase):
+    def test_pairs_differ_in_one_word_and_in_action(self):
+        from veya_model.train import minimal_pairs
+
+        pairs = minimal_pairs({"call {subject}": "command.call.contact", "call {number}": "command.call",
+                               "turn the flashlight on": "device.torch.on", "turn the flashlight off": "device.torch.off",
+                               "visit {subject}": "command.link", "agenda {subject}": "calendar.day",
+                               "call {person} now": "command.call.contact"})
+        self.assertEqual(pairs["call {subject}"], ["call {number}"])
+        self.assertEqual(pairs["turn the flashlight on"], ["turn the flashlight off"])
+        self.assertNotIn("visit {subject}", pairs)  # only the placeholder is shared
+        self.assertNotIn("call {person} now", pairs.get("call {subject}", []))  # same action
+
+
+@unittest.skipUnless(HAS_TORCH, "training requirements not installed")
+class TeachersTest(unittest.TestCase):
+    def test_several_teachers_average_their_cosines(self):
+        from unittest import mock
+
+        from veya_model import train
+
+        a = F.normalize(torch.randn(3, 4), dim=-1)
+        b = F.normalize(torch.randn(3, 6), dim=-1)
+        real = train.teacher_embeddings
+        fake = {"a": a, "b": b}
+        with mock.patch.object(train, "teacher_embeddings", side_effect=lambda n, *rest: fake[n]):
+            both = real("a,b", ["x", "y", "z"], "request", 1)
+        self.assertTrue(torch.allclose(both @ both.T, ((a @ a.T) + (b @ b.T)) / 2, atol=1e-6))

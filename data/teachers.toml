@@ -15,3 +15,44 @@ notes = "Embedding teacher for distilling request-card similarities (ONNX export
 [multilingual-e5-small.files]
 "onnx/model.onnx" = "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665"
 "onnx/tokenizer.json" = "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
+
+[multilingual-e5-base]
+licence = "MIT"
+url = "https://huggingface.co/intfloat/multilingual-e5-base"
+revision = "d128750597153bb5987e10b1c3493a34e5a4502a"
+download = "https://huggingface.co/intfloat/multilingual-e5-base/resolve/{revision}/{file}"
+max_length = 128
+notes = "Larger sibling of multilingual-e5-small, same training data (not the -instruct variant, which was tuned on GPT-generated data). Measured as a teacher in phase 2.3."
+
+[multilingual-e5-base.files]
+"onnx/model.onnx" = "84a4d426f7e87a6bf5bf195f0bae2c4a7d15f675b23ca96f42fab8326d7a77aa"
+"onnx/tokenizer.json" = "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626"
+
+[multilingual-e5-large]
+licence = "MIT"
+url = "https://huggingface.co/intfloat/multilingual-e5-large"
+revision = "3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3"
+download = "https://huggingface.co/intfloat/multilingual-e5-large/resolve/{revision}/{file}"
+max_length = 128
+notes = "Largest multilingual-e5 (not -instruct). Measured as a teacher in phase 2.3."
+
+[multilingual-e5-large.files]
+"onnx/model.onnx" = "bb5a52503a3ef35247f5b5ae6c473aaae60505dd3ffaef56d7b69e2f84683c05"
+"onnx/model.onnx_data" = "0cf1883fee81c63819a44e2ba0efa51d4043d9759685a4ebebbde97e0623d15c"
+"onnx/tokenizer.json" = "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626"
+
+[mmbert-small]
+licence = "MIT"
+url = "https://huggingface.co/jhu-clsp/mmBERT-small"
+revision = "abc32620dd4f6ab06f5fbe905dc25f310618e09f"
+download = "https://huggingface.co/jhu-clsp/mmBERT-small/resolve/{revision}/{file}"
+runtime = "torch"
+max_length = 128
+notes = "Masked-language encoder (ModernBERT), mean-pooled last layer, no prefixes; loaded with transformers, weights only. Measured as a second teacher in phase 2.3."
+
+[mmbert-small.files]
+"config.json" = "3b0eea47c4734682370b66dbd73d655f1100387f683d7c69015f33aa1bac1be9"
+"pytorch_model.bin" = "be7c9ce2af947fb5bb17a3bc919552f898c5ef4164bf0a7190cf25a0f98f85b6"
+"tokenizer.json" = "197d4cc5406ee12cc50c8b5511f2393cc32d9db321545979ce041c1199178356"
+"tokenizer_config.json" = "ea349495764b24570b4560fe2e4a557e5c0a47e6bce782c2409b1d6445cf8633"
+"special_tokens_map.json" = "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351"

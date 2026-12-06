@@ -114,6 +114,12 @@ class Settings:
     rkd_words: int = 0  # ... with this many words of the tokenizer's vocabulary beside every batch's requests
     rkd_vocabulary: str = "teacher"  # words from: "teacher" (whole words of its tokenizer) or "student"
     rkd_temperature: float = 0.05  # the student's; the teacher's is kd_temperature
+    rkd_sets: str = ""  # phase 2.3: words and phrases from phrases.SETS ("words,wordnet,dialogue") instead of rkd_vocabulary
+    rkd_cap: int = 0  # ... at most this many per set (0: all)
+    scope: int = 0  # 1: the embedding's last dimension is a learned in-scope score (encoder.DualEncoder)
+    scope_weight: float = 0.0  # ... also trained directly: in scope (a card is the target) or not, in Veya batches
+    card_drop: float = 0.0  # stage 3: share of seen cards no row of the batch targets, dropped from its candidates
+    minimal_pairs: float = 0.0  # stage 3: share of Veya rows joined by a near-identical request of another action
     kd_weight: float = 0.5
     kd_temperature: float = 0.02
     embed_weight: float = 1.0
@@ -173,8 +179,13 @@ def _fingerprint(texts: Sequence[str], kind: str, name: str) -> str:
 
 
 def teacher_embeddings(name: str, texts: Sequence[str], kind: str, threads: int) -> torch.Tensor:
-    """The teacher's embeddings of [texts], cached by content in data/cache/teacher-embeddings/."""
+    """The teacher's embeddings of [texts], cached by content in data/cache/teacher-embeddings/. Several teachers
+    ("a,b"): each one's unit embeddings side by side, scaled so that a dot product is the mean of their cosines."""
     import numpy as np
+
+    if "," in name:
+        parts = [teacher_embeddings(n, texts, kind, threads) for n in name.split(",")]
+        return torch.cat(parts, 1) / math.sqrt(len(parts))
 
     TEACHER_CACHE.mkdir(parents=True, exist_ok=True)
     path = TEACHER_CACHE / f"{_fingerprint(texts, kind, name)}.npy"
@@ -187,6 +198,37 @@ def teacher_embeddings(name: str, texts: Sequence[str], kind: str, threads: int)
     np.save(path, emb)
     print(f"[teacher] {len(texts)} {kind} texts in {time.time() - start:.0f}s", file=sys.stderr, flush=True)
     return torch.from_numpy(emb)
+
+
+def minimal_pairs(actions: dict[str, str], most: int = 2) -> dict[str, list[str]]:
+    """Templates of another action within [most] word edits of each template ("call {subject}" and "call
+    {number}"; "open {app}" and "open {setting} settings"): minimal pairs, near-identical requests whose right
+    action differs."""
+    words = {t: t.split() for t in actions}
+    by_length = defaultdict(list)
+    for t, w in words.items():
+        by_length[len(w)].append(t)
+
+    def distance(a: list[str], b: list[str]) -> int:
+        row = list(range(len(b) + 1))
+        for i, x in enumerate(a, 1):
+            prev, row[0] = row[0], i
+            for j, y in enumerate(b, 1):
+                prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (x != y))
+        return row[-1]
+
+    out: dict[str, list[str]] = {}
+    for t, w in words.items():
+        def close(u: str) -> bool:  # one word apart, or two in a long template, sharing a literal word
+            d = distance(w, words[u])
+            shared = {x for x in w if not x.startswith("{")} & set(words[u])
+            return bool(shared) and (d == 1 or (d <= most and min(len(w), len(words[u])) >= 5))
+
+        near = [u for n in range(len(w) - most, len(w) + most + 1) for u in by_length.get(n, ())
+                if actions[u] != actions[t] and close(u)]
+        if near:
+            out[t] = sorted(near)
+    return out
 
 
 @dataclass(frozen=True)
@@ -245,6 +287,11 @@ class Trainer:
             if r["action"] in self.public:
                 self.public_rows[r["action"]].append(r)
         self.pool = CardPool(self.seen, templates(train), s.seed)
+        self.by_template = defaultdict(list)
+        for r in self.veya_rows:
+            if r.get("template") and r["action"] != NONE:
+                self.by_template[r["template"]].append(r)
+        self.minimal = minimal_pairs({t: rs[0]["action"] for t, rs in self.by_template.items()})
 
         names = sorted({slot["name"] for c in data.cards for slot in c["slots"]}
                        | {x["name"] for r in train for x in (r.get("slots") or ())})
@@ -270,21 +317,33 @@ class Trainer:
             self.model, self.tok, tags = encoder.load(init)
             if tags != self.tags:
                 raise ValueError(f"{init} was trained with other slot tags")
-            if self.model.config.teacher != width:
-                raise ValueError(f"{init} was trained with another teacher width")
+            config = self.model.config
+            if config.teacher != width or config.scope != s.scope:
+                # new distillation heads (never shipped) or the in-scope dimension: the rest carries over
+                state = {k: v for k, v in self.model.state_dict().items()
+                         if not (config.teacher != width and k.startswith("teach_"))}
+                config.teacher, config.scope = width, s.scope
+                self.model = DualEncoder(config)
+                self.model.load_state_dict(state, strict=False)
         else:
             corpus = [r["text"] for r in train] + [r["text"] for r in self.routing] + self.pool.texts()
             corpus += self.broad_pool.texts()
             self.tok = encoder.train_tokenizer(corpus, s.vocab)
             config = Config(vocab=self.tok.get_vocab_size(), dim=s.dim, layers=s.layers, heads=s.heads, ff=s.ff,
-                            tags=len(self.tags), teacher=width)
+                            tags=len(self.tags), teacher=width, scope=s.scope)
             self.model = DualEncoder(config)
         self.words: list[str] = []
         if self.teacher is not None and s.rkd_weight and s.rkd_words:
-            if s.rkd_vocabulary == "teacher":
+            if s.rkd_sets:
+                from veya_model import phrases
+
+                first = s.teacher.split(",")[0]
+                self.words = phrases.build(s.rkd_sets.split(","), phrases.evaluated(data.splits), first, s.rkd_cap,
+                                           s.seed)
+            elif s.rkd_vocabulary == "teacher":
                 from veya_model.teacher import words as teacher_words
 
-                self.words = teacher_words(s.teacher)
+                self.words = teacher_words(s.teacher.split(",")[0])
             else:
                 self.words = sorted(w for w in self.tok.get_vocab() if len(w) >= 3 and w.isalpha())
             self.teacher["word"] = {w: i for i, w in enumerate(self.words)}
@@ -314,7 +373,8 @@ class Trainer:
         for i, (offs, row) in enumerate(zip(offsets, rows)):
             if row.get("slots") is not None:
                 tags[i] = torch.tensor(bio(offs, row["slots"], self.tags))
-        q, slot_logits, writer_logit, q_pooled = self.model.request_features(ids, mask)
+        req = self.model.request_parts(ids, mask)
+        q, slot_logits, writer_logit, q_pooled = req["embedding"], req["slot_logits"], req["writer_logit"], req["pooled"]
         cids, cmask, _ = encoder.encode(self.tok, card_texts, CARD_LENGTH)
         a, a_pooled = self.model.action_features(cids, cmask)
         cos = q @ a.T
@@ -332,6 +392,12 @@ class Trainer:
         loss = contrastive(logits, target, n_cards)
         parts = {"contrastive": loss.item()}
         total = loss
+
+        if self.s.scope_weight and req["scope_logit"] is not None and self._scope_supervised:
+            inside = (target[:, n_cards] < 0.5).float()
+            scope = F.binary_cross_entropy_with_logits(req["scope_logit"], inside)
+            parts["scope"] = scope.item()
+            total = total + self.s.scope_weight * scope
 
         if (tags != -100).any():
             slot_loss = F.cross_entropy(slot_logits.reshape(-1, slot_logits.shape[-1]), tags.reshape(-1), ignore_index=-100)
@@ -354,11 +420,11 @@ class Trainer:
             parts["embed"] = embed.item()
             total = total + self.s.embed_weight * embed
             if self.s.rkd_weight:
-                student, teacher = q, tr
+                student, teacher = req["semantic"], tr  # the semantic part: scope is not the teacher's business
                 if self.words:
                     words = self.rng.sample(self.words, min(self.s.rkd_words, len(self.words)))
                     wids, wmask, _ = encoder.encode(self.tok, words, REQUEST_LENGTH)
-                    student = torch.cat([q, self.model.request(wids, wmask)[0]])
+                    student = torch.cat([student, self.model.request_parts(wids, wmask)["semantic"]])
                     teacher = torch.cat([tr, self.teacher["W"][[self.teacher["word"][w] for w in words]]])
                 rkd = relational(student, teacher, self.s.rkd_temperature, self.s.kd_temperature)
                 parts["rkd"] = rkd.item()
@@ -371,7 +437,10 @@ class Trainer:
                 total = total + self.s.kd_weight * kd
         return total, parts
 
+    _scope_supervised = False
+
     def broad_step(self):
+        self._scope_supervised = False  # a public label's request is in scope among its own data set's cards
         rows = self.broad_sampler.draw(self.s.batch)
         labels = list(dict.fromkeys(r["action"] for r in rows if r["action"] != NONE))
         others = [a for a in self.broad_cards.actions if a not in labels]
@@ -382,6 +451,7 @@ class Trainer:
         return self._step(rows, card_texts, [NONE if r["action"] == NONE else index[r["action"]] for r in rows])
 
     def hard_step(self, rows: list[dict], negatives: list[dict]):
+        self._scope_supervised = True
         card_texts = [self.pool.real[a] for a in self.card_actions]
         index = {a: i for i, a in enumerate(self.card_actions)}
         extra: dict[str, int] = {}
@@ -411,20 +481,31 @@ class Trainer:
 
     def veya_step(self, rows: list[dict]):
         s = self.s
+        self._scope_supervised = True
         left_out = {a for a in self.card_actions if self.rng.random() < s.leave_out}
-        present = [a for a in self.card_actions if a not in left_out]
-        card_texts = [self.pool.pick(a, self.rng, s.card_real, s.card_synthetic) for a in present]
-        index = {a: i for i, a in enumerate(present)}
-        rows = list(rows) + self.rng.sample(self.routing, min(s.routing_rows, len(self.routing)))
+        rows = list(rows)
+        if s.minimal_pairs and self.minimal:
+            for r in list(rows):
+                if self.rng.random() < s.minimal_pairs and (partners := self.minimal.get(r.get("template"))):
+                    rows.append(self.rng.choice(self.by_template[self.rng.choice(partners)]))
+        rows += self.rng.sample(self.routing, min(s.routing_rows, len(self.routing)))
         if s.noise_rows and self.noisy:
             rows += self.rng.sample(self.noisy, min(s.noise_rows, len(self.noisy)))
         if s.negative_rows and self.misses:
             rows += self.rng.sample(self.misses, min(s.negative_rows, len(self.misses)))
+        asked = self.rng.sample(self.ambiguous, min(s.ambiguous_rows, len(self.ambiguous)))
+        if s.card_drop:  # vary which siblings compete: drop cards no row of this batch targets
+            wanted = {r["action"] for r in rows} | {a for r in asked for a in r["actions"]}
+            left_out |= {a for a in self.card_actions if a not in wanted and self.rng.random() < s.card_drop}
+        present = [a for a in self.card_actions if a not in left_out]
+        self.rng.shuffle(present)  # order is irrelevant to the loss; shuffled so nothing can come to rely on it
+        card_texts = [self.pool.pick(a, self.rng, s.card_real, s.card_synthetic) for a in present]
+        index = {a: i for i, a in enumerate(present)}
         targets: list = [index.get(r["action"], NONE) for r in rows]
         if s.public_cards and self.public:
             chosen = self.rng.sample(self.public, min(s.public_cards, len(self.public)))
             extra = []
-            for a in chosen:
+            for a in chosen if s.public_rows else ():  # public_rows 0: the cards are distractors only
                 pool = self.public_rows[a]
                 extra += self.rng.sample(pool, min(len(pool), max(1, s.public_rows // len(chosen))))
             rows += extra
@@ -438,7 +519,7 @@ class Trainer:
                     targets[i] = index[name]
                 elif targets[i] == NONE and r.get("action") in index:
                     targets[i] = index[r["action"]]
-        for r in self.rng.sample(self.ambiguous, min(s.ambiguous_rows, len(self.ambiguous))):
+        for r in asked:
             inside = [index[a] for a in r["actions"] if a in index]
             if inside:  # Veya asks between these: equal weight on each
                 rows.append({"text": r["text"], "slots": None, "writer": 0.0})
@@ -517,6 +598,8 @@ class Trainer:
                 "public_labels_without_action": len(self.public),
                 "stage3_negative_rows": len(self.misses),
                 "noisy_rows": len(self.noisy),
+                "minimal_pair_templates": len(self.minimal),
+                "phrases": len(self.words) if self.s.rkd_sets else 0,
                 "writer_labels": dict(Counter(str(r.get("writer")) for r in self.veya_rows)),
                 "tags": len(self.tags),
                 "rkd_words": len(self.words),

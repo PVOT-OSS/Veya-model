@@ -43,10 +43,12 @@ from veya_model.matcher import english
 from veya_model.noise import Noise
 from veya_model.pairs import (
     GENERATED,
+    VALIDATION_UNSEEN,
     BroadCards,
     Data,
     WriterLabels,
     broad_pairs,
+    label,
     routing,
     routing_engines,
     spans,
@@ -279,6 +281,13 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
             "rows": len(rows),
             "top1": pct(sum(correct), len(rows)),
             "top1_in_scope_cards_only": pct(sum(actions[pred_cards[i]] == gold[i] for i in real), len(real)),
+            # without the public labels kept out of training for unseen validation (2.1 trained them as `none`)
+            "top1_comparable": pct(sum(ok for ok, r in zip(correct, rows)
+                                       if label(r.get("origin", "")) not in VALIDATION_UNSEEN),
+                                   sum(1 for r in rows if label(r.get("origin", "")) not in VALIDATION_UNSEEN)),
+            "none_abstained_top1": pct(sum(correct[i] for i, g in enumerate(gold) if g == NONE),
+                                       sum(1 for g in gold if g == NONE)),
+            "in_scope_top1": pct(sum(correct[i] for i in real), len(real)),
             "top1_by_source": {s: pct(sum(v), len(v)) for s, v in sorted(by_source.items())},
             "outcomes": outcomes(probs, gold, actions, threshold, margin),
             "ece": round(100 * calibration.ece(conf, correct), 2),

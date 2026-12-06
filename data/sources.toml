@@ -70,13 +70,35 @@ download = "https://codeload.github.com/sonos/nlu-benchmark/tar.gz/b86ac7f157786
 licence = "CC-BY-4.0"
 url = "https://github.com/google-research-datasets/Taskmaster"
 use = "train"
-notes = "Task dialogs; reply-ranking pairs."
+notes = "Task dialogs; reply-ranking pairs. Phase 2.3: Taskmaster-1's user turns, unlabelled, as phrases for relational distillation (phrases.py). Attribution required."
+revision = "d92cb6af3005f1dc09c39e75e7daf4a04905e00b"
+download = "https://raw.githubusercontent.com/google-research-datasets/Taskmaster/{revision}/TM-1-2019/{file}"
+
+[taskmaster.files]
+"self-dialogs.json" = "1e590ed0ccee279e40c2fb9e083d3b9417477c6bfe35ce5b2277167698dd858d"
+"woz-dialogs.json" = "cd3bc4e968487315d412c044d30af2bf0a4b33c3ef8b74c589f1e1fa832bf72f"
 
 [multiwoz]
 licence = "MIT"
 url = "https://github.com/budzianowski/multiwoz"
 use = "train"
-notes = "Task dialogs; reply-ranking pairs."
+notes = "Task dialogs; reply-ranking pairs. Phase 2.3: MultiWOZ 2.1's user turns, unlabelled, as phrases for relational distillation (phrases.py)."
+revision = "fe0c8e65cfcd8462bd33c86e35f21addc84ca82b"
+download = "https://raw.githubusercontent.com/budzianowski/multiwoz/{revision}/data/{file}"
+
+[multiwoz.files]
+"MultiWOZ_2.1.zip" = "8db3f6afe591383b8523b271f07727693e73012ecce47f3ac7987191e09b7523"
+
+[open-english-wordnet]
+licence = "CC-BY-4.0 AND LicenseRef-WordNet"
+url = "https://github.com/globalwordnet/english-wordnet"
+use = "train"
+notes = "Lemmas and usage examples, unlabelled, as words and phrases for relational distillation (phrases.py). CC-BY-4.0 over the Princeton WordNet licence (permissive, attribution); credit both in the model card."
+revision = "2025-edition"
+download = "https://github.com/globalwordnet/english-wordnet/releases/download/{revision}/{file}"
+
+[open-english-wordnet.files]
+"english-wordnet-2025.xml.gz" = "9ca6d1dcb75f822fdd66617f7d9da48142ace38dd544d6ad5e2feca1674ad3fe"
 
 [miracl]
 licence = "Apache-2.0"
