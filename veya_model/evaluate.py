@@ -282,7 +282,15 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
             "top1_by_source": {s: pct(sum(v), len(v)) for s, v in sorted(by_source.items())},
             "outcomes": outcomes(probs, gold, actions, threshold, margin),
             "ece": round(100 * calibration.ece(conf, correct), 2),
+            "brier": round(calibration.brier(probs, [index[g] for g in gold]), 4),
+            "reliability": calibration.reliability(conf, correct),
             "selective_top1": selective(conf, correct),
+            "confident_errors": {
+                "all": calibration.confident_errors(conf, correct),
+                "in_scope": calibration.confident_errors([conf[i] for i in real], [correct[i] for i in real]),
+                "out_of_scope": calibration.confident_errors(
+                    [conf[i] for i, g in enumerate(gold) if g == NONE], [correct[i] for i, g in enumerate(gold) if g == NONE]),
+            },
         }
         if oos:
             entry["clinc_oos"] = outcomes([probs[i] for i in oos], [gold[i] for i in oos], actions, threshold, margin)
@@ -459,7 +467,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     (args.run / "metrics.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result["calibration"]))
     for split, entry in result["splits"].items():
-        print(split, entry["top1"], {k: entry.get(k) for k in ("top1_all_cards", "needs_writer")}, entry["outcomes"])
+        print(split, entry["top1"], {k: entry.get(k) for k in ("top1_all_cards", "needs_writer", "ece", "brier")},
+              entry["outcomes"])
+        print(split, "confident errors", json.dumps(entry["confident_errors"]))
     if "validation_unseen" in result:
         v = result["validation_unseen"]
         print("validation_unseen", v["top1_all_cards"], v["top1_with_none"], v["top1_unseen_cards_only"])

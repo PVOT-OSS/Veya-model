@@ -92,6 +92,37 @@ def ece(confidence: Sequence[float], correct: Sequence[bool], bins: int = 15) ->
     return sum(abs(acc[b] - conf[b]) for b in range(bins) if count[b]) / n
 
 
+def brier(probs: Sequence[Sequence[float]], gold: Sequence[int]) -> float:
+    """Multi-class Brier score: mean over rows of the squared distance between the probabilities and the
+    one-hot right answer (0 is perfect, 2 the worst)."""
+    total = 0.0
+    for p, g in zip(probs, gold):
+        total += sum((x - (1.0 if i == g else 0.0)) ** 2 for i, x in enumerate(p))
+    return total / max(1, len(gold))
+
+
+def reliability(confidence: Sequence[float], correct: Sequence[bool], bins: int = 10) -> list[dict]:
+    """Per equal-width bin of the top probability: rows, mean predicted probability, observed accuracy."""
+    out = []
+    for b in range(bins):
+        low, high = b / bins, (b + 1) / bins
+        idx = [i for i, c in enumerate(confidence) if low <= c < high or (b == bins - 1 and c == 1.0)]
+        if idx:
+            out.append({"bin": f"{low:.1f}-{high:.1f}", "rows": len(idx),
+                        "mean_predicted": round(sum(confidence[i] for i in idx) / len(idx), 4),
+                        "observed": round(sum(1 for i in idx if correct[i]) / len(idx), 4)})
+    return out
+
+
+def confident_errors(confidence: Sequence[float], correct: Sequence[bool], at: float = 0.9) -> dict:
+    """Of the predictions with top probability >= [at], how many are wrong."""
+    sure = [ok for c, ok in zip(confidence, correct) if c >= at]
+    wrong = sum(1 for ok in sure if not ok)
+    return {"confident": len(sure), "wrong": wrong,
+            "share_wrong": round(100.0 * wrong / len(sure), 2) if sure else 0.0,
+            "share_of_rows": round(100.0 * wrong / len(confidence), 2) if confidence else 0.0}
+
+
 @dataclass(frozen=True)
 class Decision:
     outcome: str  # act | ask | abstain
@@ -100,13 +131,15 @@ class Decision:
 
 
 def decide(probs: Sequence[float], actions: Sequence[str], threshold: float, margin: float) -> Decision:
-    order = sorted(range(len(probs)), key=lambda i: -probs[i])
+    # Ties never depend on the order the cards came in: `none` wins a tie, and two cards that tie are asked about.
+    order = sorted(range(len(probs)), key=lambda i: (-probs[i], actions[i] != NONE, actions[i]))
     best = order[0]
     if actions[best] == NONE or probs[best] < threshold:
         return Decision(ABSTAIN, None)
     if len(order) > 1:
         second = order[1]
-        if probs[best] - probs[second] < margin and actions[second] != NONE:
+        gap = probs[best] - probs[second]
+        if (gap < margin or gap == 0.0) and actions[second] != NONE:
             return Decision(ASK, None, (actions[best], actions[second]))
     return Decision(ACT, actions[best])
 

@@ -92,3 +92,49 @@ class DecideTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProperScoresTest(unittest.TestCase):
+    def test_brier_is_zero_when_sure_and_right_and_two_when_sure_and_wrong(self):
+        from veya_model.calibration import brier
+
+        self.assertEqual(brier([[1.0, 0.0]], [0]), 0.0)
+        self.assertEqual(brier([[1.0, 0.0]], [1]), 2.0)
+        self.assertAlmostEqual(brier([[0.5, 0.5]], [0]), 0.5)
+
+    def test_reliability_bins_count_every_row(self):
+        from veya_model.calibration import reliability
+
+        table = reliability([0.05, 0.95, 1.0, 0.55], [False, True, True, False])
+        self.assertEqual(sum(b["rows"] for b in table), 4)
+        top = table[-1]
+        self.assertEqual((top["rows"], top["observed"]), (2, 1.0))
+
+    def test_confident_errors_counts_only_sure_predictions(self):
+        from veya_model.calibration import confident_errors
+
+        out = confident_errors([0.95, 0.99, 0.5, 0.91], [True, False, False, False])
+        self.assertEqual((out["confident"], out["wrong"]), (3, 2))
+        self.assertAlmostEqual(out["share_wrong"], 66.67)
+
+
+class OrderTest(unittest.TestCase):
+    def test_permuting_the_cards_never_changes_the_verdict(self):
+        """Scores are per card (a dot product) and the softmax and decision read them as a set: the order in
+        which cards are given cannot change the outcome or the action (docs/contract.md)."""
+        rng = random.Random(11)
+        for _ in range(500):
+            n = rng.randint(2, 12)
+            actions = [f"a.{i}" for i in range(n)] + ["none"]
+            scores = [rng.uniform(-0.2, 0.9) for _ in range(n)] + [rng.uniform(0.2, 0.6)]
+            if rng.random() < 0.3:  # ties between cards too
+                scores[1] = scores[0]
+            t, threshold, margin = rng.choice([0.02, 0.05, 0.1]), rng.choice([0.0, 0.5, 0.75]), rng.choice([0.0, 0.1, 0.3])
+            base = decide(softmax(scores, t), actions, threshold, margin)
+            order = list(range(n + 1))
+            rng.shuffle(order)
+            moved = decide(softmax([scores[i] for i in order], t), [actions[i] for i in order], threshold, margin)
+            self.assertEqual(base.outcome, moved.outcome)
+            if base.outcome == ACT:
+                self.assertEqual(base.action, moved.action)
+            self.assertEqual(set(base.choices), set(moved.choices))
