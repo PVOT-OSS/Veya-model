@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Short forms people type for whole words (veya_model/noise.py). A request with these, or with a typo, is still a
+# command: it trains as its own action with needs_writer = 0, and the noisy-command check measures both.
+
+[short]
+please = ["pls", "plz"]
+level = ["lvl"]
+message = ["msg"]
+messages = ["msgs"]
+battery = ["batt", "batry"]
+minutes = ["min", "mins"]
+minute = ["min"]
+seconds = ["sec", "secs"]
+tomorrow = ["tmrw", "tmr"]
+tonight = ["tonite"]
+you = ["u"]
+are = ["r"]
+your = ["ur"]
+what = ["wat"]
+"what's" = ["whats"]
+the = ["da"]
+for = ["4"]
+to = ["2"]
+text = ["txt"]
+number = ["no", "num"]
+picture = ["pic"]
+photo = ["pic"]
+settings = ["setting"]
+bluetooth = ["bt"]
+alarm = ["alrm"]
+calendar = ["cal"]
+appointment = ["appt"]
+because = ["cuz"]
+thanks = ["thx", "ty"]
