@@ -16,6 +16,12 @@
    requests then target `none` (leave-out), so a sibling card must not absorb a request it does not fit. A share
    of batches replays stage 1.
 
+Options measured in phase 2.2 (docs/results/2026-12-phase-2.2.md): the teacher reads a card as the requests that
+mean it (`--teacher-cards queries`), request–request similarities follow the teacher's (`--rkd-weight`, with words
+from the teacher's vocabulary: `--rkd-words`), and Veya batches may carry typed-noise copies (`--noise-rows`), near
+misses (`--negative-rows`) and cards of public labels Veya has no action for (`--public-cards`). The public labels
+in `pairs.VALIDATION_UNSEEN` never train (`--validation-unseen 1`), so unseen actions can be validated.
+
 `none` is no card. Its score is a learned constant (`none_score`, a cosine), appended to every row of scores, so
 a request is out of scope when no card beats it. With a teacher (`--teacher`), every step also distils
 multilingual-e5-small: request and card representations regress onto the teacher's embeddings, and request→card
@@ -46,8 +52,10 @@ from veya_model import encoder
 from veya_model.cards import NONE
 from veya_model.encoder import CARD_LENGTH, REQUEST_LENGTH, Config, DualEncoder
 from veya_model.matcher import english
+from veya_model.noise import Noise
 from veya_model.pairs import (
     GENERATED,
+    VALIDATION_UNSEEN,
     BroadCards,
     BroadPool,
     CardPool,
@@ -56,8 +64,10 @@ from veya_model.pairs import (
     bio,
     bio_tags,
     broad_pairs,
+    label,
     routing,
     tainted_labels,
+    teacher_view,
     templates,
 )
 
@@ -93,7 +103,17 @@ class Settings:
     leave_out: float = 0.1  # stage 3: share of actions left out of each batch's candidates
     routing_rows: int = 16  # stage 3: Veya's test sentences in every Veya batch
     ambiguous_rows: int = 6  # stage 3: requests where Veya asks, in every Veya batch
+    noise_rows: int = 0  # stage 3: typed-noise copies of Veya's requests in every Veya batch (noise.py)
+    negative_rows: int = 0  # stage 3: near-miss and excluded-word requests in every Veya batch
+    public_cards: int = 0  # stage 3: cards of public labels Veya has no action for, beside Veya's in every batch
+    public_rows: int = 0  # ... and requests of those labels; Veya's `none` rows of a present label target its card
     teacher: str = "multilingual-e5-small"  # "" to train without distillation
+    validation_unseen: int = 1  # 1: keep pairs.VALIDATION_UNSEEN's public labels out of all training
+    teacher_cards: str = "queries"  # how the teacher reads a card: "queries" (pairs.teacher_view) or "passage"
+    rkd_weight: float = 0.0  # request–request similarities follow the teacher's (relational distillation)
+    rkd_words: int = 0  # ... with this many words of the tokenizer's vocabulary beside every batch's requests
+    rkd_vocabulary: str = "teacher"  # words from: "teacher" (whole words of its tokenizer) or "student"
+    rkd_temperature: float = 0.05  # the student's; the teacher's is kd_temperature
     kd_weight: float = 0.5
     kd_temperature: float = 0.02
     embed_weight: float = 1.0
@@ -134,6 +154,15 @@ def contrastive(logits: torch.Tensor, target: torch.Tensor, none_column: int) ->
     picked = log_p[torch.arange(len(rows)), gold]
     per_card = torch.stack([picked[gold == c].mean() for c in gold.unique()])
     return 0.5 * (forward - per_card.mean())
+
+
+def relational(student: torch.Tensor, teacher: torch.Tensor, t_student: float, t_teacher: float) -> torch.Tensor:
+    """KL from the teacher's to the student's distribution over the other rows, per row: the student's requests
+    keep the teacher's neighbours ("respond to sam" next to "reply to sam"), in the space that is scored."""
+    eye = torch.eye(len(student), dtype=torch.bool)
+    s = (student @ student.T / t_student).masked_fill(eye, -1e9)
+    t = (F.normalize(teacher, dim=-1) @ F.normalize(teacher, dim=-1).T / t_teacher).masked_fill(eye, -1e9)
+    return F.kl_div(torch.log_softmax(s, 1), torch.softmax(t, 1), reduction="batchmean")
 
 
 def _fingerprint(texts: Sequence[str], kind: str, name: str) -> str:
@@ -182,7 +211,9 @@ class Trainer:
         self.writer = WriterLabels()
 
         tainted = tainted_labels(data.splits, held)
-        pairs = broad_pairs((r for r in train if r["source"] != VEYA), excluded=tainted)
+        self.unseen_labels = set(VALIDATION_UNSEEN) if s.validation_unseen else set()
+        train = [r for r in train if label(r.get("origin", "")) not in self.unseen_labels]
+        pairs = broad_pairs((r for r in train if r["source"] != VEYA), excluded=tainted | self.unseen_labels)
         sizes = Counter(p.action for p in pairs)
         writer_of = {r["text"]: self.writer(r) for r in train}
         self.broad = [
@@ -197,8 +228,22 @@ class Trainer:
         allowed = set(self.card_actions) | {NONE}
         self.veya_rows = [{**r, "writer": self.writer(r)} for r in train if r["action"] in allowed]
         self.routing = [r for r in routing(english().normalize) if r["action"] in allowed]
+        noise, noise_rng = Noise(), random.Random(f"{s.seed}/noise")
+        self.noisy = []
+        for r in self.veya_rows:
+            if r["action"] != NONE and (text := noise(r["text"], noise_rng)) != r["text"]:
+                self.noisy.append({"text": text, "action": r["action"], "slots": None, "writer": 0.0})
         self.ambiguous = [r for r in data.ambiguous.get("train", []) if set(r["actions"]) <= set(self.card_actions)]
         self.negatives = [n for n in data.negatives["train"] if n["action"] in allowed]
+        self.misses = [{**n, "writer": 0.0 if n["action"] != NONE else None} for n in self.negatives
+                       if n["kind"] in ("near_miss", "excluded")]
+        # Public labels Veya has no action for: their requests are `none` to Veya's cards, but have a card of their own
+        mapped = {label(r.get("origin", "")) for r in train if r["source"] != VEYA and r["action"] != NONE}
+        self.public = [a for a in self.broad_cards.actions if a not in mapped]
+        self.public_rows = defaultdict(list)
+        for r in self.broad:
+            if r["action"] in self.public:
+                self.public_rows[r["action"]].append(r)
         self.pool = CardPool(self.seen, templates(train), s.seed)
 
         names = sorted({slot["name"] for c in data.cards for slot in c["slots"]}
@@ -207,7 +252,8 @@ class Trainer:
 
         self.teacher = None
         if s.teacher:
-            request_texts = sorted({r["text"] for r in [*self.broad, *self.veya_rows, *self.routing, *self.negatives]}
+            request_texts = sorted({r["text"] for r in [*self.broad, *self.veya_rows, *self.routing, *self.negatives,
+                                                         *self.noisy]}
                                    | {r["text"] for r in self.ambiguous})
             card_texts = sorted(set(self.pool.texts()) | set(self.broad_pool.texts())
                                 | {n["card"] for n in self.negatives if n["kind"] == "slot_kind"})
@@ -215,7 +261,7 @@ class Trainer:
                 "request": dict(zip(request_texts, range(len(request_texts)))),
                 "card": dict(zip(card_texts, range(len(card_texts)))),
                 "R": teacher_embeddings(s.teacher, request_texts, "request", max(8, s.threads)),
-                "C": teacher_embeddings(s.teacher, card_texts, "card", max(8, s.threads)),
+                "C": self._teacher_cards(card_texts),
             }
 
         self.init = init
@@ -233,7 +279,30 @@ class Trainer:
             config = Config(vocab=self.tok.get_vocab_size(), dim=s.dim, layers=s.layers, heads=s.heads, ff=s.ff,
                             tags=len(self.tags), teacher=width)
             self.model = DualEncoder(config)
+        self.words: list[str] = []
+        if self.teacher is not None and s.rkd_weight and s.rkd_words:
+            if s.rkd_vocabulary == "teacher":
+                from veya_model.teacher import words as teacher_words
+
+                self.words = teacher_words(s.teacher)
+            else:
+                self.words = sorted(w for w in self.tok.get_vocab() if len(w) >= 3 and w.isalpha())
+            self.teacher["word"] = {w: i for i, w in enumerate(self.words)}
+            self.teacher["W"] = teacher_embeddings(s.teacher, self.words, "request", max(8, s.threads))
         self.log: dict = {"settings": asdict(self.s), "init": str(init) if init else None, "stages": {}}
+
+    def _teacher_cards(self, card_texts: Sequence[str]) -> torch.Tensor:
+        s = self.s
+        if s.teacher_cards == "passage":
+            return teacher_embeddings(s.teacher, card_texts, "card", max(8, s.threads))
+        if s.teacher_cards != "queries":
+            raise ValueError(f"unknown teacher_cards {s.teacher_cards!r}")
+        views = [teacher_view(t) for t in card_texts]
+        queries = sorted({q for v in views for q in v})
+        at = {q: i for i, q in enumerate(queries)}
+        Q = teacher_embeddings(s.teacher, queries, "request", max(8, s.threads))
+        C = torch.stack([Q[[at[q] for q in v]].mean(0) for v in views])
+        return F.normalize(C, dim=-1)
 
     # --- one contrastive step ------------------------------------------------------------------
 
@@ -284,6 +353,16 @@ class Trainer:
             )
             parts["embed"] = embed.item()
             total = total + self.s.embed_weight * embed
+            if self.s.rkd_weight:
+                student, teacher = q, tr
+                if self.words:
+                    words = self.rng.sample(self.words, min(self.s.rkd_words, len(self.words)))
+                    wids, wmask, _ = encoder.encode(self.tok, words, REQUEST_LENGTH)
+                    student = torch.cat([q, self.model.request(wids, wmask)[0]])
+                    teacher = torch.cat([tr, self.teacher["W"][[self.teacher["word"][w] for w in words]]])
+                rkd = relational(student, teacher, self.s.rkd_temperature, self.s.kd_temperature)
+                parts["rkd"] = rkd.item()
+                total = total + self.s.rkd_weight * rkd
             real = (target[:, n_cards] < 0.5).nonzero().squeeze(1)
             if len(real) and self.s.kd_weight:
                 teacher_p = torch.softmax((tr[real] @ tc.T) / self.s.kd_temperature, 1)
@@ -337,7 +416,28 @@ class Trainer:
         card_texts = [self.pool.pick(a, self.rng, s.card_real, s.card_synthetic) for a in present]
         index = {a: i for i, a in enumerate(present)}
         rows = list(rows) + self.rng.sample(self.routing, min(s.routing_rows, len(self.routing)))
+        if s.noise_rows and self.noisy:
+            rows += self.rng.sample(self.noisy, min(s.noise_rows, len(self.noisy)))
+        if s.negative_rows and self.misses:
+            rows += self.rng.sample(self.misses, min(s.negative_rows, len(self.misses)))
         targets: list = [index.get(r["action"], NONE) for r in rows]
+        if s.public_cards and self.public:
+            chosen = self.rng.sample(self.public, min(s.public_cards, len(self.public)))
+            extra = []
+            for a in chosen:
+                pool = self.public_rows[a]
+                extra += self.rng.sample(pool, min(len(pool), max(1, s.public_rows // len(chosen))))
+            rows += extra
+            targets += [NONE] * len(extra)
+            avoid = {r["text"] for r in rows}
+            for a in chosen:
+                index[a] = len(card_texts)
+                card_texts.append(self.broad_pool.pick(a, self.rng, avoid))
+            for i, r in enumerate(rows):  # Veya's `none` rows of a label whose card is here: that card
+                if targets[i] == NONE and (name := label(r.get("origin", ""))) in index:
+                    targets[i] = index[name]
+                elif targets[i] == NONE and r.get("action") in index:
+                    targets[i] = index[r["action"]]
         for r in self.rng.sample(self.ambiguous, min(s.ambiguous_rows, len(self.ambiguous))):
             inside = [index[a] for a in r["actions"] if a in index]
             if inside:  # Veya asks between these: equal weight on each
@@ -406,6 +506,7 @@ class Trainer:
                 "broad_pairs": len(self.broad),
                 "broad_labels": len(self.broad_cards.actions),
                 "broad_labels_excluded_held_out": self.excluded_labels,
+                "labels_excluded_validation_unseen": sorted(self.unseen_labels),
                 "veya_pairs": len(self.veya_rows),
                 "routing_rows": len(self.routing),
                 "ambiguous_rows": len(self.ambiguous),
@@ -413,8 +514,12 @@ class Trainer:
                 "hard_negative_kinds": dict(Counter(n["kind"] for n in self.negatives)),
                 "seen_cards": len(self.card_actions),
                 "card_pool": len(self.pool.texts()),
+                "public_labels_without_action": len(self.public),
+                "stage3_negative_rows": len(self.misses),
+                "noisy_rows": len(self.noisy),
                 "writer_labels": dict(Counter(str(r.get("writer")) for r in self.veya_rows)),
                 "tags": len(self.tags),
+                "rkd_words": len(self.words),
                 "vocab": self.tok.get_vocab_size(),
             },
             "parameters_shipped": sum(p.numel() for n, p in self.model.named_parameters() if not n.startswith("teach_")),
