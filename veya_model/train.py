@@ -119,6 +119,7 @@ class Settings:
     tokenizer_phrases: str = ""  # stage 1 from scratch: also train the tokenizer on these phrase sets
     scope: int = 0  # 1: the embedding's last dimension is a learned in-scope score (encoder.DualEncoder)
     scope_weight: float = 0.0  # ... also trained directly: in scope (a card is the target) or not, in Veya batches
+    scope_broad: int = 0  # 1: in stage-1 batches the in-scope score learns "Veya has an action for this", not the batch's ranking
     view_weight: float = 0.0  # a card's embedding follows the mean of its own examples read as requests (detached)
     view_cards: int = 8  # ... for this many of a step's cards
     card_drop: float = 0.0  # stage 3: share of seen cards no row of the batch targets, dropped from its candidates
@@ -285,6 +286,7 @@ class Trainer:
         # Public labels Veya has no action for: their requests are `none` to Veya's cards, but have a card of their own
         mapped = {label(r.get("origin", "")) for r in train if r["source"] != VEYA and r["action"] != NONE}
         self.public = [a for a in self.broad_cards.actions if a not in mapped]
+        self.public_set = set(self.public)
         self.public_rows = defaultdict(list)
         for r in self.broad:
             if r["action"] in self.public:
@@ -373,8 +375,11 @@ class Trainer:
 
     # --- one contrastive step ------------------------------------------------------------------
 
-    def _step(self, rows: Sequence[dict], card_texts: Sequence[str], targets: Sequence) -> tuple[torch.Tensor, dict]:
-        """rows' requests against [card_texts] + `none`. A target is a card index, NONE or {index: weight}."""
+    def _step(self, rows: Sequence[dict], card_texts: Sequence[str], targets: Sequence,
+              scope_targets: Sequence[float] | None = None) -> tuple[torch.Tensor, dict]:
+        """rows' requests against [card_texts] + `none`. A target is a card index, NONE or {index: weight}.
+        With [scope_targets] the in-scope score is not moved by this batch's ranking (it is detached from the
+        scores) but trained on these targets instead."""
         n_cards = len(card_texts)
         ids, mask, offsets = encoder.encode(self.tok, [r["text"] for r in rows], REQUEST_LENGTH)
         tags = torch.full(ids.shape, -100, dtype=torch.long)
@@ -383,6 +388,8 @@ class Trainer:
                 tags[i] = torch.tensor(bio(offs, row["slots"], self.tags))
         req = self.model.request_parts(ids, mask)
         q, slot_logits, writer_logit, q_pooled = req["embedding"], req["slot_logits"], req["writer_logit"], req["pooled"]
+        if scope_targets is not None and req["scope_logit"] is not None:
+            q = self.model._with_scope(req["semantic"], torch.tanh(req["scope_logit"]).detach())
         cids, cmask, _ = encoder.encode(self.tok, card_texts, CARD_LENGTH)
         a, a_pooled = self.model.action_features(cids, cmask)
         cos = q @ a.T
@@ -406,8 +413,8 @@ class Trainer:
             parts["view"] = view.item()
             total = total + self.s.view_weight * view
 
-        if self.s.scope_weight and req["scope_logit"] is not None and self._scope_supervised:
-            inside = (target[:, n_cards] < 0.5).float()
+        if self.s.scope_weight and req["scope_logit"] is not None and (self._scope_supervised or scope_targets):
+            inside = (target[:, n_cards] < 0.5).float() if scope_targets is None else torch.tensor(scope_targets)
             scope = F.binary_cross_entropy_with_logits(req["scope_logit"], inside)
             parts["scope"] = scope.item()
             total = total + self.s.scope_weight * scope
@@ -479,7 +486,11 @@ class Trainer:
         avoid = {r["text"] for r in rows}
         card_texts = [self.broad_pool.pick(a, self.rng, avoid) for a in labels]
         index = {a: i for i, a in enumerate(labels)}
-        return self._step(rows, card_texts, [NONE if r["action"] == NONE else index[r["action"]] for r in rows])
+        scope_targets = None
+        if self.s.scope_broad and self.model.config.scope:  # in scope means: Veya has an action for it
+            scope_targets = [0.0 if r["action"] == NONE or r["action"] in self.public_set else 1.0 for r in rows]
+        return self._step(rows, card_texts, [NONE if r["action"] == NONE else index[r["action"]] for r in rows],
+                          scope_targets)
 
     def hard_step(self, rows: list[dict], negatives: list[dict]):
         self._scope_supervised = True
