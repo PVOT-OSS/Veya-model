@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Requests that phase 2.1 got wrong on a Pixel 9 inside Veya (Veya 579dcce, contract 0.4). Evaluation only: never
+# trained on. `veya_model.evaluate` reports what each run does with them (`phone_checks` in metrics.json).
+# `slots` are the spans Veya's parsers need; `card` adds an SDK card to Veya's built-in ones for that request.
+
+[[check]]
+text = "is my phone charged"
+action = "device.battery"
+note = "2.1 acted on device.find and opened Find Hub"
+
+[[check]]
+text = "juice left on my phone"
+action = "device.battery"
+note = "2.1 decision golden: device.find"
+
+[[check]]
+text = "stick bread on the groceries"
+action = "shopping.add"
+note = "the sample app's SDK card; 2.1 offered device.find, calendar.day and device.torch.on"
+card = { action = "shopping.add", says = "Add to shopping list", slots = [["item", "text"]], examples = ["add {item} to my shopping list", "put {item} on the shopping list", "I need to buy {item}"] }
+
+[[check]]
+text = "flashlight please on"
+action = "device.torch.on"
+note = "2.1 abstained"
+
+[[check]]
+text = "navigate to the airport"
+action = "command.map"
+slots = { subject = "the airport" }
+note = "2.1 abstained"
+
+[[check]]
+text = "pls timer 10 min"
+action = "command.timer"
+slots = { subject = "10 min" }
+note = "2.1 tagged subject \"s\""
+
+[[check]]
+text = "convert 5 km to miles"
+action = "math.convert"
+slots = { source = "5 km", target = "miles" }
+note = "2.1 tagged source \"5\", target \"km\""
+
+[[check]]
+text = "how full is my phone"
+action = "device.battery"
+note = "2.1 acted on device.find and opened Find Hub"
+
+[[check]]
+text = "batry lvl pls"
+action = "device.battery"
+needs_writer = 0
+note = "2.1: needs_writer at least 0.5 and abstained on cards, so it would have gone to the writer"
