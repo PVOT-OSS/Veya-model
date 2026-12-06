@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -36,9 +37,10 @@ import torch
 
 from veya_model import calibration, encoder
 from veya_model.calibration import NONE
-from veya_model.cards import card_action
+from veya_model.cards import card, card_action
 from veya_model.encoder import CARD_LENGTH, REQUEST_LENGTH
 from veya_model.matcher import english
+from veya_model.noise import Noise
 from veya_model.pairs import (
     GENERATED,
     BroadCards,
@@ -49,6 +51,7 @@ from veya_model.pairs import (
     routing_engines,
     spans,
     tainted_labels,
+    validation_unseen,
 )
 from veya_model.train import MIN_EXAMPLES, VEYA, _Pair
 
@@ -165,6 +168,64 @@ def broad_accuracy(scorer: Scorer, data: Data) -> dict:
     return {"rows": len(test), "labels": len(cards.actions), "top1": pct(right, len(test))}
 
 
+PHONE_CHECKS = ROOT / "data/checks/phone.toml"
+
+
+def phone_checks(scorer: Scorer, data: Data, a: torch.Tensor, temperature: float, threshold: float, margin: float,
+                 path: Path = PHONE_CHECKS) -> list[dict]:
+    """What the model does with the requests a phone run got wrong (`data/checks/phone.toml`, never trained on):
+    the fitted policy's outcome, the top three cards and the slot spans."""
+    import tomllib
+
+    normalize = english().normalize
+    out = []
+    for check in tomllib.loads(path.read_text(encoding="utf-8"))["check"]:
+        names = [c["action"] for c in data.cards]
+        cards = a
+        if "card" in check:
+            c = check["card"]
+            extra = card(c["action"], c["says"], [tuple(x) for x in c.get("slots", ())], c["examples"])
+            names.append(extra.action)
+            cards = torch.cat([a, scorer.cards([extra.text])])
+        names.append(NONE)
+        text = normalize(check["text"])
+        q, tags, offsets, writer = scorer.requests([text])
+        scores = scorer.scores(q, cards)
+        probs = torch.softmax(scores / temperature, 1)[0]
+        d = calibration.decide(probs.tolist(), names, threshold, margin)
+        top = probs.topk(3)
+        found = spans(tags[0], offsets[0], text)
+        out.append({
+            "text": check["text"], "expected": check["action"], "outcome": d.outcome,
+            "action": d.action, "choices": list(getattr(d, "choices", ()) or ()),
+            "right": d.outcome == calibration.ACT and d.action == check["action"],
+            "top3": [[names[i], round(p, 3)] for p, i in zip(top.values.tolist(), top.indices.tolist())],
+            "slots": found, "slots_expected": check.get("slots"),
+            "needs_writer": round(writer[0], 3),
+            "slots_right": None if "slots" not in check else all(found.get(k) == v for k, v in check["slots"].items()),
+        })
+    return out
+
+
+def where_they_go(scores: torch.Tensor, gold: Sequence[str], actions: Sequence[str], held: set[str],
+                  none_score: float) -> dict:
+    """Held-out requests: their own card's cosine against the best seen card's and `none`'s, and which seen cards
+    win and by how much (the phase 2.2 diagnosis)."""
+    rows = torch.arange(len(gold))
+    own = scores[rows, torch.tensor([actions.index(g) for g in gold])]
+    seen = torch.tensor([a in held or a == NONE for a in actions])
+    best_seen, winner = scores.masked_fill(seen, -1e9).max(1)
+    lost = (best_seen > own).nonzero().squeeze(1).tolist()
+    margin = (best_seen - own)[lost] if lost else torch.zeros(1)
+    return {
+        "own_cosine": round(own.mean().item(), 4), "best_seen_cosine": round(best_seen.mean().item(), 4),
+        "own_above_none": pct(int((own > none_score).sum()), len(gold)),
+        "lost_to_seen": pct(len(lost), len(gold)),
+        "lost_margin_median": round(margin.median().item(), 4),
+        "winners": dict(Counter(actions[winner[i]] for i in lost).most_common(8)),
+    }
+
+
 def _decisions(scores: torch.Tensor, temperature: float, actions, threshold, margin):
     probs = torch.softmax(scores / temperature, 1).tolist()
     return probs, [calibration.decide(p, actions, threshold, margin) for p in probs]
@@ -253,11 +314,35 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
             others = torch.tensor([x not in held for x in actions])
             only = scores.masked_fill(others, -1e9).argmax(1).tolist()
             entry["top1_held_out_cards_only"] = pct(sum(actions[p] == g for p, g in zip(only, gold)), len(rows))
+            entry["where_they_go"] = where_they_go(scores, gold, actions, held, scorer.none_score)
         if split == "test":
             entry["top1_by_action"] = {k: [len(v), pct(sum(v), len(v))] for k, v in sorted(by_action.items())}
             slotted = [i for i, r in enumerate(rows) if r["source"] == VEYA and r["slots"]]
             entry["slots"] = slot_f1([rows[i] for i in slotted], [tags[i] for i in slotted], [offs[i] for i in slotted])
         result["splits"][split] = entry
+
+    # Unseen actions on validation: public labels kept out of training, scored with all of Veya's cards
+    unseen_cards, unseen_rows = validation_unseen(data.splits)
+    if unseen_rows:
+        names = [*(c["action"] for c in data.cards), *unseen_cards, NONE]
+        b = scorer.cards(list(unseen_cards.values()))
+        q = scorer.requests([r["text"] for r in unseen_rows])[0]
+        sc = scorer.scores(q, torch.cat([a, b]))
+        gold = [r["action"] for r in unseen_rows]
+        pred = sc.argmax(1).tolist()
+        pred_cards = sc[:, :-1].argmax(1).tolist()
+        theirs = len(data.cards)
+        own_only = (sc[:, theirs:-1].argmax(1) + theirs).tolist()
+        result["validation_unseen"] = {
+            "rows": len(unseen_rows), "labels": len(unseen_cards),
+            "top1_all_cards": pct(sum(names[p] == g for p, g in zip(pred_cards, gold)), len(gold)),
+            "top1_with_none": pct(sum(names[p] == g for p, g in zip(pred, gold)), len(gold)),
+            "top1_unseen_cards_only": pct(sum(names[p] == g for p, g in zip(own_only, gold)), len(gold)),
+            "by_label": {x: pct(sum(names[p] == x for p, g in zip(pred_cards, gold) if g == x), gold.count(x))
+                         for x in unseen_cards},
+            "predicted_instead": dict(Counter(names[p] for p, g in zip(pred_cards, gold) if names[p] != g).most_common(8)),
+            "where_they_go": where_they_go(sc, gold, names, set(unseen_cards), scorer.none_score),
+        }
 
     # Asking: where Veya's rules ask, and on clear requests
     test_amb = data.ambiguous.get("test", [])
@@ -276,6 +361,27 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
             "asked_when_clear": pct(sum(d.outcome == calibration.ASK for d in real_dec), len(real_dec)),
             "outcomes": outcomes(amb_probs, [tuple(r["actions"]) for r in test_amb], actions, threshold, margin),
         }
+
+    # Typed noise on in-scope test requests (another seed than training's): still the action, never the writer
+    noise, noise_rng = Noise(), random.Random("noisy-commands/evaluation")
+    clean_rows = [r for r in data.splits["test"] if r["action"] != NONE]
+    noisy = [(r, t) for r in clean_rows if (t := noise(r["text"], noise_rng)) != r["text"]]
+    n_scores, _, _, n_writer = score([t for _, t in noisy])
+    n_probs, n_dec = _decisions(n_scores, temperature, actions, threshold, margin)
+    c_writer = score([r["text"] for r, _ in noisy])[3]
+    n_gold = [r["action"] for r, _ in noisy]
+    result["noisy_commands"] = {
+        "rows": len(noisy), "examples": [t for _, t in noisy[:8]],
+        "top1": pct(sum(actions[int(n_scores[i].argmax())] == g for i, g in enumerate(n_gold)), len(noisy)),
+        "outcomes": outcomes(n_probs, n_gold, actions, threshold, margin),
+        "needs_writer_at_0.5": pct(sum(w >= 0.5 for w in n_writer), len(noisy)),
+        "needs_writer_at_0.5_clean": pct(sum(w >= 0.5 for w in c_writer), len(noisy)),
+        "writer_and_abstained": pct(sum(w >= 0.5 and d.outcome == calibration.ABSTAIN
+                                        for w, d in zip(n_writer, n_dec)), len(noisy)),
+    }
+
+    if PHONE_CHECKS.exists():
+        result["phone_checks"] = phone_checks(scorer, data, a, temperature, threshold, margin)
 
     result["hard_negatives"] = {}
     for split in ("test", "test_unseen"):
@@ -354,7 +460,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(json.dumps(result["calibration"]))
     for split, entry in result["splits"].items():
         print(split, entry["top1"], {k: entry.get(k) for k in ("top1_all_cards", "needs_writer")}, entry["outcomes"])
+    if "validation_unseen" in result:
+        v = result["validation_unseen"]
+        print("validation_unseen", v["top1_all_cards"], v["top1_with_none"], v["top1_unseen_cards_only"])
+    u = result["splits"]["test_unseen"]
+    print("test_unseen all cards", u["top1_all_cards"], "with none", u["top1"], json.dumps(u["where_they_go"]))
     print("asking", json.dumps(result.get("asking", {})))
+    nc = result["noisy_commands"]
+    print("noisy", nc["rows"], "top1", nc["top1"], "writer", nc["needs_writer_at_0.5"], "clean", nc["needs_writer_at_0.5_clean"],
+          "writer+abstain", nc["writer_and_abstained"])
+    for c in result.get("phone_checks", []):
+        print("phone", c["text"], "->", c["outcome"], c["action"], c["top3"], c["slots"], c["slots_right"])
     print("hard negatives", json.dumps({k: v["by_kind"] for k, v in result["hard_negatives"].items()}))
     reg = result["regression"]
     print("regression model", reg["model_top1"], len(reg["misses"]), "misses; system", reg["system_top1"])
