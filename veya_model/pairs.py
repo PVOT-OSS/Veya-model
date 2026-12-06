@@ -111,6 +111,29 @@ def tainted_labels(splits: Mapping[str, Iterable[dict]], held_out: Iterable[str]
     return out
 
 
+# Public labels Veya has no action for, kept out of all training (stage 1, replay, `none` rows, the tokenizer) so
+# that their requests and cards measure unseen actions on validation, never on test_unseen. Chosen before any
+# result on them, each with a close Veya sibling, as the held-out actions have: removing an alarm or an event
+# (command.alarm, command.event), louder (settings), the next or current song (command.play), the time or a date
+# elsewhere (time.now, date.which), adding an email contact (compose.email), posting (compose.message), sharing
+# where I am (command.map), a reminder (command.event, command.alarm) and a coin flip (math.calculate).
+VALIDATION_UNSEEN = (
+    "alarm_remove", "calendar_remove", "audio_volume_up", "next_song", "what_song", "timezone", "next_holiday",
+    "email_addcontact", "social_post", "share_location", "reminder", "flip_coin",
+)
+
+
+def validation_unseen(splits: Mapping[str, Iterable[dict]], labels: Iterable[str] = VALIDATION_UNSEEN):
+    """(cards, rows): a card per label, its examples from the label's train requests (`BroadCards`, fixed), and the
+    label's validation and test requests, each labelled with its card's label."""
+    keep = set(labels)
+    train = [r for r in splits["train"] if label(r.get("origin", "")) in keep]
+    cards = BroadCards(BroadPair(r["text"], label(r["origin"])) for r in train)
+    rows = [{**r, "action": label(r["origin"])} for split in ("validation", "test") for r in splits[split]
+            if label(r.get("origin", "")) in keep]
+    return {a: cards.card(a) for a in cards.actions}, rows
+
+
 @dataclass(frozen=True)
 class BroadPair:
     text: str
@@ -340,6 +363,28 @@ class BroadPool:
             if not (self.examples[action][i] & avoid):
                 return self.cards[action][i]
         return self.cards[action][options[0]]
+
+
+# Values put into an example's `{slot}` for the teacher, by the slot's kind (teacher input only, never trained on)
+TEACHER_FILL = {"person": "sam", "date": "friday", "time": "5 pm", "duration": "10 minutes", "number": "5",
+                "place": "the station", "text": "something"}
+
+
+def teacher_view(text: str) -> list[str]:
+    """A card as the requests that mean it, for the embedding teacher: its `says` and its examples, each `{slot}`
+    filled with a plain value of the slot's kind. The teacher embeds them as queries and the card becomes their
+    mean, in the same space as the requests it scores: e5 reads "Record a video | film a clip" as requests far
+    better than the card's four structured lines as one passage (docs/results/2026-12-phase-2.2.md)."""
+    fields = dict(line.split(": ", 1) for line in text.split("\n") if ": " in line)
+    kinds = {}
+    for item in fields.get("slots", "").split(", "):
+        if item.endswith(")") and " (" in item:
+            name, kind = item[:-1].split(" (", 1)
+            kinds[name] = kind
+    fill = lambda m: TEACHER_FILL.get(kinds.get(m.group(1), "text"), "something")  # noqa: E731
+    out = [fields["says"].lower()] if fields.get("says") else []
+    out += [PLACEHOLDER.sub(fill, e) for e in _examples(text) if e]
+    return list(dict.fromkeys(out)) or [text]
 
 
 def _examples(text: str) -> list[str]:

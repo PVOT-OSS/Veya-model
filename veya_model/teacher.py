@@ -117,6 +117,19 @@ class Teacher:
         return result
 
 
+def words(name: str = DEFAULT, cache: Path = CACHE) -> list[str]:
+    """Whole lower-case ASCII words of at least three letters in the teacher's own tokenizer vocabulary (the
+    pinned tokenizer.json, MIT): inputs for distilling what single words mean, so that a word no training
+    request contains ("reply", "clip") still lands next to its synonyms. A word list, not generated text."""
+    import json
+
+    pin(name)
+    vocab = json.loads((cache / name / "tokenizer.json").read_text(encoding="utf-8"))["model"]["vocab"]
+    pieces = (item[0] if isinstance(item, list) else item for item in vocab)
+    return sorted({p[1:] for p in pieces if p.startswith("\u2581") and len(p) >= 4 and p[1:].isascii()
+                   and p[1:].isalpha() and p[1:].islower()})
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m veya_model.teacher", description=__doc__.split("\n")[0])
     parser.add_argument("command", choices=["fetch"])

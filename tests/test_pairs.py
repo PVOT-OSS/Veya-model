@@ -18,6 +18,8 @@ from veya_model.pairs import (
     says,
     spans,
     tainted_labels,
+    teacher_view,
+    validation_unseen,
     vary,
 )
 
@@ -90,6 +92,27 @@ class PoolTest(unittest.TestCase):
             self.assertFalse(text.startswith("action: command.timer"))
             self.assertIn("(duration)", text)
         self.assertEqual(self.CARD["text"], pool.pick("command.timer", random.Random(1), real=1.0, synthetic=0.0))
+
+    def test_validation_unseen_labels_have_cards_from_train_and_requests_from_validation_and_test(self):
+        splits = {
+            "train": [row("is it time to flip a coin", "none", "clinc150:flip_coin"), row("hi", "none", "massive:greet")],
+            "validation": [row("flip a coin for me", "none", "clinc150:flip_coin")],
+            "test": [row("heads or tails", "none", "clinc150:flip_coin"), row("bye", "none", "clinc150:goodbye")],
+        }
+        cards, rows = validation_unseen(splits, ["flip_coin"])
+        self.assertEqual(["flip_coin"], list(cards))
+        self.assertIn("examples: is it time to flip a coin", cards["flip_coin"])
+        self.assertEqual([("flip a coin for me", "flip_coin"), ("heads or tails", "flip_coin")],
+                         [(r["text"], r["action"]) for r in rows])
+
+    def test_the_teacher_reads_a_card_as_requests_with_plain_values(self):
+        from veya_model.cards import card
+
+        text = card("compose.reply", "Suggest replies", [("to", "person"), ("body", "text")],
+                    ["reply to {to}", "reply to {to} saying {body}"]).text
+        self.assertEqual(["suggest replies", "reply to sam", "reply to sam saying something"], teacher_view(text))
+        bare = card("talk.goodbye", "Say goodbye", [], ["bye", "see you"]).text
+        self.assertEqual(["say goodbye", "bye", "see you"], teacher_view(bare))
 
     def test_broad_pool_avoids_the_requests_own_text(self):
         pool = BroadPool(BroadCards([BroadPair(t, "alarm_set") for t in "abcdefgh"]), seed=1)
