@@ -229,6 +229,15 @@ def where_they_go(scores: torch.Tensor, gold: Sequence[str], actions: Sequence[s
     }
 
 
+def _seen_cards_top1(scores: torch.Tensor, gold, rows, actions, held) -> dict:
+    """Top-1 over the seen cards and `none`, held-out cards left out: on all rows and on the comparable ones."""
+    pred = scores.masked_fill(torch.tensor([a in held for a in actions]), -1e9).argmax(1).tolist()
+    ok = [actions[p] == g for p, g in zip(pred, gold)]
+    comparable = [label(r.get("origin", "")) not in VALIDATION_UNSEEN for r in rows]
+    return {"top1_seen_cards": pct(sum(ok), len(ok)),
+            "top1_seen_cards_comparable": pct(sum(o for o, c in zip(ok, comparable) if c), sum(comparable))}
+
+
 def _decisions(scores: torch.Tensor, temperature: float, actions, threshold, margin):
     probs = torch.softmax(scores / temperature, 1).tolist()
     return probs, [calibration.decide(p, actions, threshold, margin) for p in probs]
@@ -289,6 +298,9 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
             "top1_trained_none": pct(sum(actions[p] == g for p, g in zip(
                 scores.clone().index_fill_(1, torch.tensor([len(actions) - 1]), trained_none).argmax(1).tolist(), gold)),
                 len(rows)),
+            # as phase 2.1 scored it in effect: its held-out cards were too weak to take anything (2 of 7,154 rows),
+            # so here they leave the candidates; with the comparable rows, this is the like-for-like seen top-1
+            **_seen_cards_top1(scores, gold, rows, actions, held),
             "top1_in_scope_cards_only": pct(sum(actions[pred_cards[i]] == gold[i] for i in real), len(real)),
             # without the public labels kept out of training for unseen validation (2.1 trained them as `none`)
             "top1_comparable": pct(sum(ok for ok, r in zip(correct, rows)
