@@ -12,6 +12,7 @@ from veya_model.calibration import (
     choose,
     decide,
     ece,
+    fit_none_score,
     fit_temperature,
     nll,
     score,
@@ -41,6 +42,20 @@ class TemperatureTest(unittest.TestCase):
         t = fit_temperature(rows, gold)
         self.assertAlmostEqual(t, 0.2, delta=0.03)
         self.assertLessEqual(nll(rows, gold, t), nll(rows, gold, 0.05))
+
+
+class NoneScoreTest(unittest.TestCase):
+    def test_moves_to_where_most_rows_are_right(self):
+        # two cards and none (last column); none trained at 0.40, but out-of-scope rows score 0.42 on a card
+        rows = [[0.42, 0.1, 0.40], [0.43, 0.2, 0.40], [0.60, 0.1, 0.40], [0.1, 0.55, 0.40]]
+        gold = [2, 2, 0, 1]
+        fitted = fit_none_score(rows, gold, 0.40)
+        self.assertGreaterEqual(fitted, 0.43)
+        self.assertLess(fitted, 0.55)
+
+    def test_keeps_the_trained_score_when_nothing_is_gained(self):
+        rows = [[0.6, 0.1, 0.4], [0.1, 0.2, 0.4]]
+        self.assertEqual(fit_none_score(rows, [0, 2], 0.4), 0.4)
 
 
 class EceTest(unittest.TestCase):

@@ -223,7 +223,9 @@ def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
         report["cosine_to_pytorch"][key] = entry
 
     # Test top-1 (cards and none) with each format, on the first [rows] test rows
-    none_score = model.none_score.item()
+    metrics = json.loads((run / "metrics.json").read_text()) if (run / "metrics.json").exists() else {}
+    # the evaluation's validation-fitted score when there is one (calibration.fit_none_score), else the trained one
+    none_score = metrics.get("calibration", {}).get("none_score", model.none_score.item())
     actions = [c["action"] for c in data.cards] + ["none"]
     subset = test[:rows] if rows else test
     sid, smask = padded(tok, [r["text"] for r in subset], REQUEST_LENGTH)
@@ -267,7 +269,6 @@ def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
         [{k: c[k] for k in ("action", "says", "slots", "examples", "text")}
          | {"embedding": [round(float(x), 6) for x in e]} for c, e in zip(data.cards, cache_embeddings)],
         ensure_ascii=False) + "\n", encoding="utf-8")
-    metrics = json.loads((run / "metrics.json").read_text()) if (run / "metrics.json").exists() else {}
     veya = tomllib.loads((ROOT / "veya.toml").read_text(encoding="utf-8"))["veya"]
     calibration = {k: v for k, v in metrics.get("calibration", {}).items() if k != "utility_weights"}
     labels = {

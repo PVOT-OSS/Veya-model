@@ -4,9 +4,10 @@
 
     .venv/bin/python -m veya_model.evaluate runs/p21
 
-Candidates are always every card in `cards.json`, held-out ones included, as on the phone; `none` is the model's
-constant `none_score`, appended to every row of scores. The temperature, abstain threshold and clarify margin
-are fitted on validation only (`calibration.py`, with the validation requests where Veya asks), then applied to
+Candidates are always every card in `cards.json`, held-out ones included, as on the phone; `none` is a constant score
+appended to every row of scores: the model's `none_score`, refitted on validation for top-1
+(`calibration.fit_none_score`; the trained value and test top-1 at it are reported too). The temperature, abstain
+threshold and clarify margin are fitted on validation only (`calibration.py`, with the validation requests where Veya asks), then applied to
 the test splits. Reported:
 
 - top-1 per split and source, over the cards and `none`; the three outcomes with their utility; ECE; selective
@@ -248,6 +249,10 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
     val = data.splits["validation"]
     val_amb = data.ambiguous.get("validation", [])
     val_scores = score([r["text"] for r in val])[0]
+    # `none`'s score as trained sits where the batches' mix put it; validation has the real mix of requests
+    trained_none = scorer.none_score
+    scorer.none_score = calibration.fit_none_score(val_scores.tolist(), [index[r["action"]] for r in val], trained_none)
+    val_scores[:, -1] = scorer.none_score
     temperature = calibration.fit_temperature(val_scores.tolist(), [index[r["action"]] for r in val])
     all_scores = torch.cat([val_scores, score([r["text"] for r in val_amb])[0]]) if val_amb else val_scores
     val_probs = torch.softmax(all_scores / temperature, 1).tolist()
@@ -256,6 +261,7 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
 
     result: dict = {
         "calibration": {"temperature": round(temperature, 5), "none_score": round(scorer.none_score, 5),
+                        "none_score_trained": round(trained_none, 5),
                         "abstain_threshold": threshold, "clarify_margin": margin,
                         "validation_utility": round(val_utility, 4), "utility_weights": calibration.UTILITY},
         "splits": {},
@@ -280,6 +286,9 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
         entry = {
             "rows": len(rows),
             "top1": pct(sum(correct), len(rows)),
+            "top1_trained_none": pct(sum(actions[p] == g for p, g in zip(
+                scores.clone().index_fill_(1, torch.tensor([len(actions) - 1]), trained_none).argmax(1).tolist(), gold)),
+                len(rows)),
             "top1_in_scope_cards_only": pct(sum(actions[pred_cards[i]] == gold[i] for i in real), len(real)),
             # without the public labels kept out of training for unseen validation (2.1 trained them as `none`)
             "top1_comparable": pct(sum(ok for ok, r in zip(correct, rows)

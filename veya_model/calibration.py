@@ -14,7 +14,8 @@ Per request the model gives one cosine score per candidate card, and `none` gets
 A request's right answer is an action, `none`, or (where Veya's own rules ask) a tuple of the actions Veya
 offers: asking with them is right, acting on one of them is a coin flip.
 
-`fit_temperature` picks `T` by negative log-likelihood on validation; `choose` picks the threshold and margin
+`fit_none_score` moves `none`'s score to where validation's top-1 is best; `fit_temperature` picks `T` by
+negative log-likelihood on validation; `choose` picks the threshold and margin
 on validation by the utility below; `ece` is the expected calibration error of the top probability.
 """
 
@@ -76,6 +77,28 @@ def fit_temperature(rows: Sequence[Sequence[float]], gold: Sequence[int], low=0.
             d = a + ratio * (b - a)
             fd = nll(rows, gold, math.exp(d))
     return math.exp((a + b) / 2)
+
+
+NONE_SHIFTS = tuple(round(0.005 * i, 3) for i in range(-20, 21))
+
+
+def fit_none_score(rows: Sequence[Sequence[float]], gold: Sequence[int], none_score: float,
+                   shifts: Sequence[float] = NONE_SHIFTS) -> float:
+    """`none`'s score (the last column of every row, [none_score] as trained) that gets the most rows' top-1
+    right, among [none_score] + each shift; ties keep the smallest shift. The trained constant is where the
+    batches' mix put the boundary between "a card" and "nothing to do"; validation has the real mix."""
+    best, best_right = none_score, -1
+    for shift in sorted(shifts, key=abs):
+        score = none_score + shift
+        right = 0
+        for row, g in zip(rows, gold):
+            cards = row[:-1]
+            top = max(range(len(cards)), key=cards.__getitem__)
+            pick = len(row) - 1 if score >= cards[top] else top  # `none` wins a tie, as in `decide`
+            right += pick == g
+        if right > best_right:
+            best, best_right = score, right
+    return best
 
 
 def ece(confidence: Sequence[float], correct: Sequence[bool], bins: int = 15) -> float:
