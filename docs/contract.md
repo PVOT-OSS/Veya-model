@@ -87,6 +87,12 @@ all scores by the calibration temperature and take the softmax over the cards an
 The model ranks actions and marks slot spans; it never selects a value from the user's data (see
 `architecture.md`).
 
+**Reading slot spans** (`pairs.spans`, the reference): take the best tag per token and skip tokens with an empty
+offset (`[CLS]`, `[SEP]`, padding). A token whose start is the previous token's end is a piece of the same word,
+and a word takes its first piece's tag, so one stray piece ("##s" of "pls") opens no span. A `B-x` or `I-x` word
+after an `O` or another slot opens a span of `x`; a word of `x` right after a span of `x` extends it, whether
+tagged `B-` or `I-`. Of a slot's spans, the first that opened with `B-` is its value, else the first.
+
 ## Budgets on the phone
 
 - Request: p99 ≤ 3 ms on a Pixel 7 CPU (LiteRT, int8), including scoring against 1,000 cached actions.
