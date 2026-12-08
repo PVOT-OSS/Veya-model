@@ -52,7 +52,7 @@ from veya_model import encoder
 from veya_model.cards import NONE
 from veya_model.encoder import CARD_LENGTH, REQUEST_LENGTH, Config, DualEncoder
 from veya_model.matcher import english
-from veya_model.noise import Noise
+from veya_model.noise import Noise, fillers
 from veya_model.pairs import (
     GENERATED,
     VALIDATION_UNSEEN,
@@ -104,6 +104,7 @@ class Settings:
     routing_rows: int = 16  # stage 3: Veya's test sentences in every Veya batch
     ambiguous_rows: int = 6  # stage 3: requests where Veya asks, in every Veya batch
     noise_rows: int = 0  # stage 3: typed-noise copies of Veya's requests in every Veya batch (noise.py)
+    noise_fillers: int = 0  # 1: the noise may also drop a filler word in ("pls timer 10 min"; noise.toml [filler])
     negative_rows: int = 0  # stage 3: near-miss and excluded-word requests in every Veya batch
     public_cards: int = 0  # stage 3: cards of public labels Veya has no action for, beside Veya's in every batch
     public_rows: int = 0  # ... and requests of those labels; Veya's `none` rows of a present label target its card
@@ -274,7 +275,7 @@ class Trainer:
         allowed = set(self.card_actions) | {NONE}
         self.veya_rows = [{**r, "writer": self.writer(r)} for r in train if r["action"] in allowed]
         self.routing = [r for r in routing(english().normalize) if r["action"] in allowed]
-        noise, noise_rng = Noise(), random.Random(f"{s.seed}/noise")
+        noise, noise_rng = Noise(filler=fillers() if s.noise_fillers else None), random.Random(f"{s.seed}/noise")
         self.noisy = []
         for r in self.veya_rows:
             if r["action"] != NONE and (text := noise(r["text"], noise_rng)) != r["text"]:

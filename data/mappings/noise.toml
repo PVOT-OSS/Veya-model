@@ -34,3 +34,8 @@ calendar = ["cal"]
 appointment = ["appt"]
 because = ["cuz"]
 thanks = ["thx", "ty"]
+
+# Words people drop into a typed command that change nothing ("pls timer 10 min", "flashlight please on"). Used only
+# when training asks for them (`--noise-fillers 1`); the evaluation's noisy copies stay without, to stay comparable.
+[filler]
+words = ["please", "pls", "plz", "now", "ok"]

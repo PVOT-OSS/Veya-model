@@ -20,20 +20,33 @@ def short_forms(path: Path = SHORT) -> dict[str, list[str]]:
     return {k: list(v) for k, v in tomllib.loads(path.read_text(encoding="utf-8"))["short"].items()}
 
 
+def fillers(path: Path = SHORT) -> list[str]:
+    return list(tomllib.loads(path.read_text(encoding="utf-8"))["filler"]["words"])
+
+
 class Noise:
-    def __init__(self, short: dict[str, list[str]] | None = None):
+    """With [filler] words, one more kind of edit drops one of them into the request ("pls timer 10 min")."""
+
+    def __init__(self, short: dict[str, list[str]] | None = None, filler: list[str] | None = None):
         self.short = short_forms() if short is None else short
+        self.filler = filler or []
 
     def __call__(self, text: str, rng: random.Random, edits: int = 2) -> str:
         """[text] with 1–[edits] edits; the same text when none applies."""
         words = text.split(" ")
         for _ in range(rng.randint(1, edits)):
-            ops = [self._shorten, self._no_vowels, self._typo]
+            ops = [self._shorten, self._no_vowels, self._typo] + ([self._fill] if self.filler else [])
             rng.shuffle(ops)
             for op in ops:
                 if op(words, rng):
                     break
         return " ".join(w for w in words if w)
+
+    def _fill(self, words: list[str], rng: random.Random) -> bool:
+        if any(w in self.filler for w in words):
+            return False
+        words.insert(rng.randint(0, len(words)), rng.choice(self.filler))
+        return True
 
     def _shorten(self, words: list[str], rng: random.Random) -> bool:
         options = [i for i, w in enumerate(words) if w in self.short]
