@@ -165,6 +165,22 @@ class BioTest(unittest.TestCase):
     def test_stray_inside_starts_a_span(self):
         self.assertEqual(spans(["O", "I-to", "I-to"], [(0, 3), (4, 7), (8, 11)], "say hey sam"), {"to": "hey sam"})
 
+    def test_a_stray_piece_inside_a_word_opens_no_span(self):
+        # "pls timer 10 min" as pieces pl ##s timer 10 min: the phone check phase 2.1 read as subject "s"
+        text = "pls timer 10 min"
+        offsets = [(0, 0), (0, 2), (2, 3), (4, 9), (10, 12), (13, 16), (0, 0)]
+        tags = ["I-subject", "O", "I-subject", "O", "B-subject", "I-subject", "I-subject"]
+        self.assertEqual(spans(tags, offsets, text), {"subject": "10 min"})
+
+    def test_a_span_that_opens_with_b_wins_over_a_stray_one(self):
+        text = "hey sam call tom"
+        offsets = [(0, 3), (4, 7), (8, 12), (13, 16)]
+        self.assertEqual(spans(["O", "I-to", "O", "B-to"], offsets, text), {"to": "tom"})
+
+    def test_the_same_slot_on_the_next_word_extends_the_span(self):
+        text = "timer 10 min"
+        self.assertEqual(spans(["O", "B-subject", "B-subject"], [(0, 5), (6, 8), (9, 12)], text), {"subject": "10 min"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -447,20 +447,31 @@ def bio(offsets: Sequence[tuple[int, int]], slots: Iterable[dict], tags: Sequenc
 
 
 def spans(tags: Sequence[str], offsets: Sequence[tuple[int, int]], text: str) -> dict[str, str]:
-    """Slot values read back from predicted tags (first span of each slot)."""
-    found: dict[str, tuple[int, int]] = {}
-    current: str | None = None
+    """Slot values read back from predicted tags. A word takes the tag of its first piece, so one stray piece
+    ("##s" of "pls") cannot open a span; a word of the same slot right after a span extends it, whether tagged
+    B- or I-. Of a slot's spans, the first that opens with B- wins, else the first."""
+    words: list[list] = []  # [tag, start, end]
     for tag, (start, end) in zip(tags, offsets):
         if start == end:
             continue
-        if tag.startswith("B-") or (tag.startswith("I-") and current != tag[2:]):
-            current = tag[2:]
-            if current not in found:
-                found[current] = (start, end)
-            else:
-                current = None
-        elif tag.startswith("I-") and current in found:
-            found[current] = (found[current][0], end)
+        if words and start == words[-1][2]:  # a piece glued to the previous one: the same word
+            words[-1][2] = end
         else:
+            words.append([tag, start, end])
+    found: dict[str, list[tuple[int, int, bool]]] = defaultdict(list)  # name -> (start, end, opened with B-)
+    current: str | None = None
+    for tag, start, end in words:
+        name = tag[2:] if tag[:2] in ("B-", "I-") else None
+        if name is None:
             current = None
-    return {name: text[a:b] for name, (a, b) in found.items()}
+        elif name == current:
+            s, _, opened = found[name][-1]
+            found[name][-1] = (s, end, opened)
+        else:
+            current = name
+            found[name].append((start, end, tag.startswith("B-")))
+    out = {}
+    for name, candidates in found.items():
+        s, e, _ = next((c for c in candidates if c[2]), candidates[0])
+        out[name] = text[s:e]
+    return out
