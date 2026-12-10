@@ -112,6 +112,9 @@ class ExpandTest(unittest.TestCase):
             "what's my next meeting", "what's on my calendar tomorrow", "am i free on friday",
             "call sam lee", "text mom saying hi", "how many cups in a liter",
             "convert 212 f to celsius", "square root of 81", "search my phone for milk",
+            "what's on my notes", "is my phone charged", "how full is my phone", "juice left on my phone",
+            "how much power do i have left", "write me a poem about the sea", "tell me a joke",
+            "make up a bedtime story about a dragon", "compose a haiku", "read me my unread messages",
             "look up dentist on my phone", "find sam in my contacts", "search spotify for jazz", "find milk",
             "search for battery", "find wifi settings", "search for milk for dinner", "search my phone",
             "search for", "find my notes", "find milk in my notes", "find battery level",
@@ -133,6 +136,14 @@ class ExpandTest(unittest.TestCase):
             "record a voice memo", "what commands use", "what commands can i use", "call someone", "dial a number",
             "call anyone", "phone battery left", "phone info", "add an alarm for 7am", "add a timer for 5 minutes",
             "add a 10 minute timer", "schedule tomorrow", "schedule dinner tomorrow at 8pm",
+            "what's new", "whats new", "anything new", "anything new from messages", "is there anything new from sam",
+            "what's new in my shopping list app", "any updates from the notes app", "any news", "what did i miss",
+            "what happened in messages", "who am i", "what's my name", "what's my number", "what is my phone number",
+            "what's my email address", "who is my mom", "who's my brother", "tell me who my boss is",
+            "remember that sam lee is my brother", "remember my office is 12 main st", "remember mom is jane doe",
+            "my office is at 12 main st", "my name is alex", "call my mom", "directions to my office",
+            "damn you are fast", "you process so fast", "good job veya", "that was quick", "you're useless",
+            "that's not what i meant",
         ]  # fmt: skip
         matched = 0
         for phrases in m.phrases.values():

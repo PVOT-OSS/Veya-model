@@ -58,6 +58,8 @@ answer. `HANDLER_CHECKS` in the module lists them:
 | `compose.message` | `to` starts with a digit or `+` (left to `command.text`'s draft phrase) | yes |
 | `compose.email` | `to` is a typed address, or starts with a digit or `+` | yes |
 | `compose.email.address` | `to` is missing, or starts with neither an address (`Addresses.starts`) nor a digit or `+` | yes |
+| `context.signals` | never declines; the first matching phrase wins | yes |
+| `writer.answer`, `me.*`, `talk.compliment`, `talk.complaint` | never decline (`me.relation.save` checks a card field's value only when it runs) | nothing to mirror |
 | `search.phone`, `compose.reply` | never decline; a request without a query or recipient matches and Veya asks for it | nothing to mirror |
 
 Not a decline but worth knowing: commands with a required `subject` still match without one, and Veya

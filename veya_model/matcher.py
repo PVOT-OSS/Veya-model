@@ -60,12 +60,15 @@ DEVICE_INTENTS = (
     "date.which",
     "calendar.next",
     "calendar.day",
+    "writer.answer",
     "talk.greeting",
     "talk.thanks",
     "talk.identity",
     "talk.help",
     "talk.wellbeing",
     "talk.goodbye",
+    "talk.compliment",
+    "talk.complaint",
 )
 CAPABILITY_INTENTS = (
     "command.timer",
@@ -86,6 +89,11 @@ CAPABILITY_INTENTS = (
     "compose.message",
     "compose.email",
     "compose.email.address",
+    "me.name",
+    "me.number",
+    "me.email",
+    "me.relation",
+    "me.relation.save",
 )
 CONTEXT_INTENTS = (
     "context.vocabulary",
@@ -93,6 +101,7 @@ CONTEXT_INTENTS = (
     "summary.text",
     "summary.context",
     "summary.context.messages",
+    "context.signals",
 )
 SEARCH_INTENTS = ("search.phone",)
 REPLY_INTENTS = ("compose.reply",)
@@ -128,7 +137,7 @@ VOCABULARY_PHRASES = {
 }
 _VOCABULARY_INTENTS = frozenset(VOCABULARY_PHRASES) | frozenset(VOCABULARY_PHRASES.values())
 # Handlers that take the first phrase that matches instead of the most confident one.
-FIRST_PHRASE = _VOCABULARY_INTENTS | {"summary.text"}
+FIRST_PHRASE = _VOCABULARY_INTENTS | {"summary.text", "context.signals"}
 
 # The platform adds English day and month names to these lists (java.time, Locale.ENGLISH).
 _PLATFORM_LISTS = {

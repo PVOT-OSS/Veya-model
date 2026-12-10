@@ -82,13 +82,19 @@ ROWS = {
             Row("What time is it?", "time.now", "D routesCommonCommands"),
             Row("what's the date today", "date.today", "D routesCommonCommands"),
             Row("which android version is this", "device.info", "D routesCommonCommands"),
+            *(
+                Row(text, "device.battery", "D routesCommonCommands")
+                for text in ("is my phone charged", "how full is my phone", "juice left on my phone", "power left")
+            ),
+            Row("tell me a joke", "writer.answer", "D routesCommonCommands"),
+            Row("Write me a poem about the sea", "writer.answer", "D routesCommonCommands"),
             Row(
                 "why do batteries wear out over the years and what can I do",
                 None,
                 "D leavesOpenQuestionsUnmatched",
                 veto=(CALC,),  # "over" is an operator word, but the text does not evaluate
             ),
-            Row("tell me a joke", None, "D leavesOpenQuestionsUnmatched"),
+            Row("what is the meaning of life", None, "D leavesOpenQuestionsUnmatched"),
             Row("open", "app.open", "D openWithoutAnAppAsksForIt"),
             Row("device info", "device.info", "D answersDeviceInfoAndTime"),
             Row("what time is it", "time.now", "D answersDeviceInfoAndTime"),
@@ -136,11 +142,37 @@ ROWS = {
                 Row(text, "device.find", "D findMyPhoneOpensAFinderAppOrSaysThereIsNone")
                 for text in ("find my phone", "where's my phone", "i lost my phone", "locate my device")
             ),
+            *(
+                Row(text, "talk.compliment", "D takesComplimentsAndComplaints")
+                for text in (
+                    "damn you are fast", "you process so fast", "you're so smart", "wow that was quick",
+                    "good job veya", "well done", "i love you", "you rock",
+                )
+            ),
+            *(
+                Row(text, "talk.complaint", "D takesComplimentsAndComplaints")
+                for text in ("you're useless", "that's wrong", "that's not what i meant", "you don't understand me")
+            ),
+            Row("that's a fast car", None, "D takesComplimentsAndComplaints"),
+            Row("you are a teacher at my school", None, "D takesComplimentsAndComplaints"),
         ],
     ),
     "C": (
         DEVICE_COMMANDS,
         [
+            *(
+                Row(text, intent, "C understandsQuestionsAboutTheUserAndWhatTheySaved")
+                for text, intent in (
+                    ("who am i", "me.name"), ("what's my name", "me.name"), ("what's my number", "me.number"),
+                    ("what is my phone number", "me.number"), ("what's my email address", "me.email"),
+                    ("who is my mom", "me.relation"), ("remember that Sam Lee is my brother", "me.relation.save"),
+                    ("remember my office is 12 Main St", "me.relation.save"),
+                    ("remember mom is Jane Doe", "me.relation.save"), ("my office is at 12 Main St", "me.relation.save"),
+                    ("my name is Alex", "me.relation.save"), ("call my mom", "command.call.contact"),
+                    ("directions to my office", "command.map"), ("what's my battery", "device.battery"),
+                    ("my battery is low", "device.battery"),
+                )
+            ),
             Row("set a timer for 10 minutes", "command.timer", "C understandsEachCommand"),
             Row("10 minute timer", "command.timer", "C understandsEachCommand"),
             Row("set an alarm for 7am", "command.alarm", "C understandsEachCommand"),
@@ -381,7 +413,10 @@ ROWS = {
             Row("what did Sam say", "context.vocabulary.messages", "X understandsPeopleAndApps", slots={"subject": "sam"}),
             Row("unread texts in Notes", "context.vocabulary", "X understandsPeopleAndApps"),
             Row("search texts for dinner", "context.vocabulary", "X aDeclaredTypeIsUnderstood"),
-            Row("search for dinner", None, "X aDeclaredTypeIsUnderstood"),  # search.phone isn't in this engine
+            Row("what's on my texts", "context.vocabulary", "X aDeclaredTypeIsUnderstood"),
+            Row("read me my texts", "context.vocabulary", "X aDeclaredTypeIsUnderstood"),
+            Row("search for dinner", None, "X aDeclaredTypeIsUnderstood"),
+            Row("what's on tv", None, "X aDeclaredTypeIsUnderstood"),  # search.phone isn't in this engine
             Row("why do messages fail to send", None, "X leavesOpenQuestionsAlone"),
             Row("show my recipes", None, "X leavesOpenQuestionsAlone"),
             Row("any new texts", "context.vocabulary", "X understandsAnAppsWordsWhileItIsDisconnected"),

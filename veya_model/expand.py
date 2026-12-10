@@ -104,6 +104,12 @@ class SlotValues:
                 "council approved the park budget. work starts in spring",
             )
         },
+        "context.signals": {"app": ("messages", "notes", "sam", "my shopping list", "signal")},
+        "me.relation": {"relation": ("mom", "brother", "boss", "dentist", "best friend", "office")},
+        "me.relation.save": {
+            "relation": ("mom", "brother", "boss", "dentist", "best friend", "office"),
+            "value": ("sam lee", "jane doe", "12 main st", "555 0100", "alex roy"),
+        },
         "summary.context": {"subject": ("sam", "the trip", "groceries"), "app": ("signal", "keep")},
         "summary.context.messages": {"subject": ("sam", "mom", "alex roy")},
         # Queries never start with an article (the phrases drop it) and connected apps are not declared

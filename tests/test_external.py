@@ -197,7 +197,7 @@ class MappingTest(unittest.TestCase):
             Example("what's the weather like", "weather", TEST),  # out of scope: none
             Example("play some jazz", "weather", TEST),  # out of scope, but Veya plays it: dropped
             Example("set a timer for 5 minutes", "time", TEST),  # the rules say timer: dropped
-            Example("tell me a joke", "joke", TEST),  # unmapped: none
+            Example("what is the meaning of life", "life", TEST),  # unmapped: none
         ]
         rows, report = apply("demo", iter(examples), table, self.matcher)
         self.assertEqual(
@@ -207,7 +207,7 @@ class MappingTest(unittest.TestCase):
                 ("call mom", "command.call.contact"),
                 ("ring the bell", "command.call.contact"),
                 ("what's the weather like", NONE),
-                ("tell me a joke", NONE),
+                ("what is the meaning of life", NONE),
             ],
             [(r.text, r.action) for r in rows],
         )
@@ -221,7 +221,7 @@ class MappingTest(unittest.TestCase):
         self.assertEqual(1, by_label[("call", DROP_UNRESOLVED)])
         self.assertEqual(1, by_label[("weather", DROP_ANSWERED)])
         self.assertEqual(1, by_label[("time", DROP_DISAGREE)])
-        self.assertEqual(1, by_label[(f"joke {UNMAPPED}", OUT_OF_SCOPE)])
+        self.assertEqual(1, by_label[(f"life {UNMAPPED}", OUT_OF_SCOPE)])
         self.assertEqual(1, report[("weather", DROP_ANSWERED, "command.play")])
         self.assertEqual(len(examples), sum(outcomes(report).values()))
 

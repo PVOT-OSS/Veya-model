@@ -168,6 +168,9 @@ thurs = 4
 [intent device.battery]
 0.95 ((what's|what is|how much|show|check)( is)? )?((my|the) )?(phone )?battery( (level|percentage|status|life|charge))?( (left|remaining|now))?
 0.95 how much (charge|battery)( do i have| is)?( left)?
+0.95 (is )?(my |the )?(phone|battery) (charged|full)( enough)?
+0.95 how (full|charged) is (my |the )?(phone|battery)
+0.9 (how much )?(juice|power|charge)( do i have| is there| have i got)? (left|remaining)( on (my |the )?phone)?
 0.95 (find|search for|look up)( my| the)?( phone)? battery (level|percentage|status|life|charge)
 0.7 .*\bbattery\b.*
 
@@ -257,7 +260,7 @@ airplane | airplane mode | flight mode
 # ---------------------------------------------------------------------------------------------
 
 [words vocabulary.filler]
-any | show | show me | find | list | get | give me | search | search for | do i have | do i have any | are there | are there any | what are | what are my | my | all | all my | the | latest | recent
+any | show | show me | find | list | get | give me | search | search for | do i have | do i have any | are there | are there any | what are | what are my | my | all | all my | the | latest | recent | what's on | whats on | what is on | what's in | whats in | what is in | read | read me | tell me
 
 [words vocabulary.link]
 from | by | with | about | for | named | called | mentioning | containing | on | of
@@ -273,6 +276,16 @@ messages | message | texts | text
 [intent context.vocabulary.messages]
 0.95 what did {subject} (?:say|send|text|write)(?: me)?
 0.95 (?:<vocabulary.filler> )*{flag=<flags>}
+
+# What the connected apps told Veya just happened. {app} names an app, or a person a signal
+# mentions: "anything new from sam".
+[words signals.new]
+what's new | whats new | what is new | anything new | is there anything new | any news | any updates | what did i miss | what have i missed
+
+[intent context.signals]
+0.95 <signals.new>
+0.95 <signals.new> (?:in|from|on|with) (?:my |the )?{app=[\p{L}\p{N} ]+?}(?: app)?
+0.9 what happened (?:in|on) (?:my |the )?{app=[\p{L}\p{N} ]+?}(?: app)?
 
 # ---------------------------------------------------------------------------------------------
 # Commands handed to other apps. {subject} may end by naming the app: "… in Organic Maps".
@@ -713,6 +726,50 @@ veya | there | buddy | friend
 [intent talk.goodbye]
 0.95 (bye+|goodbye|good night|see you|see ya|later|cya)( <talk.name>)?
 
+[words talk.wow]
+wow | damn | dang | omg | oh wow | whoa | man | haha | lol
+
+[words talk.very]
+so | really | very | pretty | super | crazy | insanely | quite | too
+
+[words talk.you.are]
+you are | you're | youre | ur | u r | u are | you r
+
+[words talk.praise]
+fast | quick | smart | clever | awesome | amazing | great | good | cool | the best | brilliant | helpful
+fantastic | incredible | impressive | genius | a genius | nice | sweet | wonderful | perfect | lit | fire
+
+[words talk.fault]
+slow | dumb | stupid | useless | bad | wrong | annoying | broken | terrible | the worst | not helpful
+not smart | not good | confusing
+
+[intent talk.compliment]
+0.9 (<talk.wow> )*<talk.you.are>( (<talk.very>))* <talk.praise>( <talk.name>)?
+0.9 (<talk.wow> )*(you|u) (process|work|respond|answer|reply|think|are working|run)( (things|stuff|everything))?( (<talk.very>))* (fast|quick|quickly|well|great|nicely)
+0.9 (<talk.wow> )*(that was|that's|thats|this is|it's|its)( (<talk.very>))* (fast|quick|impressive|amazing|awesome|brilliant|great|cool)
+0.95 (<talk.wow> )*(good|great|nice|awesome) (job|work|one)( <talk.name>)?
+0.95 well done( <talk.name>)?
+0.9 (i )?love (you|this|it|veya)( <talk.name>)?
+0.9 (<talk.wow> )*(you rock|you're the best|best assistant ever|i like you)
+
+[intent talk.complaint]
+0.9 (<talk.wow> )*<talk.you.are>( (<talk.very>))* <talk.fault>
+0.9 (that's|that is|thats|this is|it's|its)( (<talk.very>))* (wrong|not (right|it|what i (meant|asked|wanted)))
+0.9 (you|u) (suck|got it wrong|don't understand|dont understand|never understand)( me)?
+0.9 (that's|thats|that is|you're|youre) not helpful
+
+# ---- Open-ended writing, answered by the optional writer model (the understanding model also
+# hands it requests nothing else fits). The whole request goes to the writer.
+[words writer.kind]
+poem | haiku | limerick | story | short story | bedtime story | joke | song | rap | riddle | toast | speech | tagline | slogan | caption | pun
+
+[words writer.verb]
+write | compose | make up | come up with | create | invent
+
+[intent writer.answer]
+0.9 {subject=<writer.verb>(?: me| us)?(?: a| an| some| another)? <writer.kind>s?(?: .+)?}
+0.9 {subject=tell me (?:a|an|another|some) (?:joke|story|bedtime story|riddle|pun|fun fact)s?(?: .+)?}
+
 # ---- Search everything on the phone: apps, settings, contacts, calendar, connected apps
 
 [words search.everywhere]
@@ -850,6 +907,59 @@ tonight | tomorrow | today | later | this evening | this weekend | weekend | mee
 [words reply.cue.greeting]   # at the start of the message
 hi | hey | hello | good morning | good evening | morning | yo
 
+# ---- What the on-device writer may add on its own. Everything else it capitalises (a name, a
+# place) must be in the text it was given; summary.stop words are free too.
+
+[words writer.free]
+hi | hey | hello | dear | morning | evening | afternoon | good | great | thanks | thank | cheers
+regards | best | kind | warm | warmly | wishes | sincerely | yours | love | take | care | soon
+sure | yes | yep | nope | absolutely | definitely | certainly | course | sounds | perfect
+fine | alright | cool | nice | lovely | awesome | wonderful | excellent | glad | happy | sorry
+noted | understood | looking | forward | hope | see | talk | speak | catch | let | keep | feel
+free | please | just | also | however | unfortunately | overall | summary | short | instead
+maybe | perhaps | probably | actually | anyway | meanwhile | finally | additionally | otherwise
+call | text | message | email | reply | send | bring | come | join | meet | remember | check
+enjoy | stay | safe | congrats | congratulations | welcome | pm | fyi | asap | re
+
+# ---------------------------------------------------------------------------------------------
+# My information: the user's own card, and the people and places they name by relation
+# ---------------------------------------------------------------------------------------------
+
+[words me.possessive]   # "call my mom": dropped before a saved relation
+my | our
+
+[words me.field.name]   # "my name is …" fills the user's card, not a relation
+name | full name
+
+[words me.field.phone]
+number | phone number | mobile number | cell number | phone | mobile | cell
+
+[words me.field.email]
+email | email address | e-mail | e-mail address
+
+[words me.not.relation]   # "my battery is low" is about the phone, not someone to remember
+battery | wifi | wi-fi | bluetooth | internet | connection | signal | data | screen | storage
+memory | torch | flashlight | alarm | timer | volume | location | camera | question | problem
+
+[intent me.name]
+0.95 (who am i|what's my name|what is my name|whats my name|do you know my name|do you know who i am|tell me my name)
+
+[intent me.number]
+0.95 (what's|what is|whats|tell me) my( own)?( phone| mobile| cell)? number
+
+[intent me.email]
+0.95 (what's|what is|whats|tell me) my( own)? (email|e-mail)( address)?
+
+[intent me.relation]   # one to three words, so longer questions keep theirs
+0.9 (who's|who is|tell me who's|tell me who is) my {relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}}
+0.9 (tell me )?who my {relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}} is
+
+[intent me.relation.save]   # {value} is who or where: a contact's name, a number or an address
+0.95 remember( that)? {value} is my {relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}}
+0.95 remember( that)? my {relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}} is( at)? {value}
+0.9 remember( that)? {relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}} is (?!my )(at )?{value}
+0.9 my (?!<me.not.relation>\b){relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}} is( at)? {value}
+
 # ---------------------------------------------------------------------------------------------
 # Action cards: how each built-in action reads to the on-device model. `says` is its name,
 # `slot <name>: <kind>` the kind of one of its phrases' slots (text when not given), `example` a
@@ -917,6 +1027,13 @@ example: show my {flag} {type}
 example: {type} from {subject}
 example: search my {type} for {subject}
 example: {type} in {app}
+
+[card context.signals]
+says: Tell what's new in your apps
+example: what's new
+example: anything new from {app}
+example: what did i miss
+example: what happened in {app}
 
 [card command.timer]
 says: Set a timer
@@ -1091,6 +1208,26 @@ example: bye
 example: good night
 example: see you
 
+[card talk.compliment]
+says: Take a compliment
+example: you're so fast
+example: good job
+example: that was quick
+
+[card talk.complaint]
+says: Hear that Veya got it wrong
+example: you're useless
+example: that's wrong
+example: you don't understand
+
+[card writer.answer]
+says: Write something for you
+slot subject: text
+example: write me a poem about {subject}
+example: tell me a joke
+example: make up a bedtime story
+example: write a toast for a wedding
+
 [card search.phone]
 says: Search your phone
 example: search my phone for {query}
@@ -1131,3 +1268,36 @@ example: reply to {to}
 example: reply to {to} saying {body}
 example: what should i reply to {to}
 example: suggest some replies for {to}
+
+[card me.name]
+says: Tell the user their own name
+example: who am i
+example: what's my name
+example: do you know my name
+
+[card me.number]
+says: Tell the user their own phone number
+example: what's my number
+example: what is my phone number
+example: tell me my number
+
+[card me.email]
+says: Tell the user their own email address
+example: what's my email
+example: what is my email address
+example: tell me my email
+
+[card me.relation]
+says: Say who or where a person or place the user saved is
+slot relation: text
+example: who is my {relation}
+example: who's my {relation}
+example: tell me who my {relation} is
+
+[card me.relation.save]
+says: Remember who or where a person or place is to the user
+slot value: text
+slot relation: text
+example: remember that {value} is my {relation}
+example: remember my {relation} is {value}
+example: my {relation} is {value}

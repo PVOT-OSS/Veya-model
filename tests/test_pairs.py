@@ -122,7 +122,8 @@ class PoolTest(unittest.TestCase):
     def test_routing_rows_are_normalised_and_labelled_with_cards(self):
         rows = {r["text"]: r for r in routing(str.lower)}
         self.assertEqual("compose.email", rows["email sam@example.com"]["action"])
-        self.assertEqual("none", rows["tell me a joke"]["action"])
+        self.assertEqual("writer.answer", rows["tell me a joke"]["action"])
+        self.assertEqual("none", rows["what is the meaning of life"]["action"])
         self.assertEqual(("search.phone", "full"), (rows["search for dinner"]["action"], rows["search for dinner"]["engine"]))
         self.assertEqual("none", rows["answer 42"]["action"])  # math's own check is not mirrored
 
