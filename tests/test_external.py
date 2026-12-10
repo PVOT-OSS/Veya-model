@@ -181,6 +181,20 @@ class MappingTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mapping("y", self.matcher.intents, Path(tmp))
 
+    def test_a_split_sends_the_rows_its_regex_finds_to_another_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "s.toml").write_text(
+                '[labels]\nhi = "talk.greeting"\n[split.hi]\n"talk.wellbeing" = \'\\bhow\\b\'\n'
+            )
+            table = mapping("s", self.matcher.intents, Path(tmp))
+            examples = [Example("hello there", "hi", TRAIN), Example("hey, how are you doing today", "hi", TRAIN),
+                        Example("howdy", "hi", TRAIN)]
+            rows, _ = apply("s", iter(examples), table, self.matcher)
+            self.assertEqual(["talk.greeting", "talk.wellbeing", "talk.greeting"], [r.action for r in rows])
+            Path(tmp, "t.toml").write_text('[labels]\nhi = "none"\n[split.hi]\n"talk.wellbeing" = "how"\n')
+            with self.assertRaises(ValueError):
+                mapping("t", self.matcher.intents, Path(tmp))
+
     def test_outcomes(self):
         table = {
             "timer": "command.timer",

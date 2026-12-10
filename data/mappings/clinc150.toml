@@ -3,6 +3,9 @@
 #
 # CLINC150 (data_full) intents → Veya actions. Same rules as massive.toml; reviewed against random samples
 # of each in-scope or nearby intent. Every label of the release is listed, including "oos".
+#
+# Small talk (phase 2.4): a label that matches one of Veya's cards maps onto it; the rest (yes, no, maybe,
+# hobbies, pets, renaming, repeat, cancel, voice settings, coins and dice) stays "none" until Veya has a card.
 
 [labels]
 accept_reservations = "none"
@@ -51,13 +54,13 @@ flight_status = "none"
 flip_coin = "none"
 food_last = "none"
 freeze_account = "none"
-fun_fact = "none"
+fun_fact = "writer.answer"                # small talk the writer answers: "tell me a fun fact about dogs"
 gas = "none"
 gas_type = "none"
 goodbye = "talk.goodbye"
-greeting = ["talk.greeting", "talk.wellbeing"]  # mostly "how's it going"
+greeting = "talk.greeting"              # "hello there"; how-are-you rows go to talk.wellbeing ([split.greeting])
 how_busy = "none"
-how_old_are_you = "none"
+how_old_are_you = "talk.identity"       # questions about Veya itself
 improve_credit_score = "none"
 income = "none"
 ingredient_substitution = "none"
@@ -73,7 +76,7 @@ lost_luggage = "none"
 make_call = ["command.call", "command.call.contact"]  # a number or a name: the rules tell them apart
 maybe = "none"
 meal_suggestion = "none"
-meaning_of_life = "none"
+meaning_of_life = "writer.answer"
 measurement_conversion = "math.convert"
 meeting_schedule = ["calendar.day", "calendar.next"]  # "what meetings do i have today"
 min_payment = "none"
@@ -123,7 +126,7 @@ spelling = "none"
 spending_history = "none"
 sync_device = "none"
 taxes = "none"
-tell_joke = "none"
+tell_joke = "writer.answer"
 text = ["command.text", "command.text.contact", "compose.message"]
 thank_you = "talk.thanks"
 time = "time.now"
@@ -150,9 +153,13 @@ what_are_your_hobbies = "none"
 what_can_i_ask_you = "talk.help"
 what_is_your_name = "talk.identity"
 what_song = "none"
-where_are_you_from = "none"
+where_are_you_from = "talk.identity"
 whisper_mode = "none"
-who_do_you_work_for = ["talk.identity"] # only where the rules read it as "who made you"
+who_do_you_work_for = "talk.identity"   # "who's your boss": who made Veya
 who_made_you = "talk.identity"
 yes = "none"
 oos = "none"                            # CLINC's own out-of-scope queries
+
+# CLINC150's greeting holds both hellos and how-are-yous; the second are Veya's talk.wellbeing.
+[split.greeting]
+"talk.wellbeing" = '\b(how|hows|doing|doin|feel|feeling|been|everything|things|life)\b|\bare you\b|\byou (ok|okay|good|alright)\b'

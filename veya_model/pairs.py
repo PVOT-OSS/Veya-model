@@ -242,9 +242,12 @@ class WriterLabels:
         table = tomllib.loads(path.read_text(encoding="utf-8"))
         self.writer = {x.lower() for x in table["writer"]["labels"]}
         self.unknown = {x.lower() for x in table["writer"]["unknown"]}
+        self.actions = set(table["writer"].get("actions", ()))
 
     def __call__(self, row: Mapping) -> float | None:
         origin = str(row.get("origin", "")).lower()
+        if row.get("action") in self.actions:
+            return 1.0  # an action the writer answers
         if row.get("action") not in (None, NONE):
             return 0.0  # one of Veya's actions
         if origin in self.writer:

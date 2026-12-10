@@ -12,6 +12,9 @@ Each source's labels map to Veya's actions in `data/mappings/<source>.toml` (rev
 - `["<action>", …]`: kept only when Veya's phrase rules answer one of these, as that one.
 - `"none"`: out of scope. Kept as `none` unless Veya's phrase rules answer an action.
 - a label missing from the file counts as `"none"` and is reported as `<label> (unmapped, …)`.
+- `[split.<label>]`: `"<action>" = '<regex>'` sends the label's rows whose normalised text the regex finds to
+  that action instead (first match in file order), for labels that hold two of Veya's actions, such as
+  CLINC150's `greeting` ("hello there", "how are you doing"). The label's own entry is the rest's action.
 
 Dropping where the rules disagree keeps the data from contradicting what Veya does; keeping trusted rows
 the rules miss is where the model learns phrasings the rules don't know.
@@ -25,6 +28,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 import sys
 import tarfile
 import tomllib
@@ -228,22 +232,43 @@ DROP_UNRESOLVED = "dropped: Veya's rules answer none of the listed actions"
 UNMAPPED = "(unmapped, taken as none)"
 
 
-def mapping(name: str, actions: Sequence[str], root: Path = MAPPINGS) -> dict[str, str | tuple[str, ...]]:
+@dataclass(frozen=True)
+class Split:
+    """A label whose rows go to [rest], except those a rule's regex finds, which go to that rule's action."""
+
+    rest: str
+    rules: tuple[tuple[re.Pattern, str], ...]
+
+    def __call__(self, text: str) -> str:
+        return next((action for pattern, action in self.rules if pattern.search(text)), self.rest)
+
+
+Target = str | tuple[str, ...] | Split
+
+
+def mapping(name: str, actions: Sequence[str], root: Path = MAPPINGS) -> dict[str, Target]:
     """`data/mappings/<name>.toml`'s labels, each checked to name known actions."""
-    table = tomllib.loads((root / f"{name}.toml").read_text(encoding="utf-8"))["labels"]
+    document = tomllib.loads((root / f"{name}.toml").read_text(encoding="utf-8"))
+    table, splits = document["labels"], document.get("split", {})
     known = set(actions) | {NONE}
-    out: dict[str, str | tuple[str, ...]] = {}
+    out: dict[str, Target] = {}
     for label, target in table.items():
         targets = (target,) if isinstance(target, str) else tuple(target)
         unknown = [t for t in targets if t not in known]
         if unknown or not targets or (len(targets) > 1 and NONE in targets):
             raise ValueError(f"{name}.toml: {label} maps to {targets}; unknown or mixed with none: {unknown}")
         out[label] = target if isinstance(target, str) else targets
+    for label, rules in splits.items():
+        rest = out.get(label)
+        unknown = [a for a in rules if a not in known or a == NONE]
+        if not isinstance(rest, str) or rest == NONE or unknown:
+            raise ValueError(f"{name}.toml: split.{label} needs the label mapped to one action, and actions: {unknown}")
+        out[label] = Split(rest, tuple((re.compile(regex), action) for action, regex in rules.items()))
     return out
 
 
 def apply(
-    name: str, examples: Iterator[Example], table: Mapping[str, str | tuple[str, ...]], matcher: Matcher
+    name: str, examples: Iterator[Example], table: Mapping[str, Target], matcher: Matcher
 ) -> tuple[list[Row], Counter]:
     """Rows labelled with Veya's actions, and (label, outcome, what Veya's rules answered) counts."""
     rows: list[Row] = []
@@ -257,6 +282,8 @@ def apply(
         if not text:
             report[(label, DROP_EMPTY, "")] += 1
             continue
+        if isinstance(target, Split):
+            target = target(text)
         found = matcher.resolve(text, normalized=True)
         candidates = {m.intent for m in found.candidates}
         answer = "+".join(sorted(candidates)) if found.kind == "ambiguous" else (found.intent or NONE)

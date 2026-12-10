@@ -133,6 +133,8 @@ class PoolTest(unittest.TestCase):
         self.assertEqual(0.0, label({"action": "none", "origin": "clinc150:balance", "source": "clinc150"}))
         self.assertEqual(0.0, label({"action": "command.timer", "origin": "command.timer#1", "source": "veya-lexicon"}))
         self.assertIsNone(label({"action": "none", "origin": "clinc150:oos", "source": "clinc150"}))
+        self.assertEqual(1.0, label({"action": "writer.answer", "origin": "clinc150:tell_joke", "source": "clinc150"}))
+        self.assertEqual(1.0, label({"action": "writer.answer", "origin": "writer.answer#0", "source": "veya-lexicon"}))
 
 
 class VaryTest(unittest.TestCase):

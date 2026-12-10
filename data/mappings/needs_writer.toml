@@ -5,7 +5,8 @@
 # the request encoder's needs_writer output (docs/contract.md), which tells Veya to hand a request no action fits
 # to the on-device writer instead of saying it can't help. Every other public request is 0: a command or a
 # lookup that needs a service (weather, bank, taxi), which no amount of writing answers. Veya's own actions are
-# 0. CLINC150's out-of-scope requests are mixed and stay unlabelled. Reviewed against random samples of each.
+# 0, except the writer's own (`actions`). CLINC150's out-of-scope requests are mixed and stay unlabelled.
+# Reviewed against random samples of each.
 
 [writer]
 labels = [
@@ -21,7 +22,6 @@ labels = [
     "clinc150:definition",
     "clinc150:do_you_have_pets",
     "clinc150:fun_fact",
-    "clinc150:how_old_are_you",
     "clinc150:improve_credit_score",
     "clinc150:ingredient_substitution",
     "clinc150:ingredients_list",
@@ -37,7 +37,8 @@ labels = [
     "clinc150:translate",
     "clinc150:travel_suggestion",
     "clinc150:what_are_your_hobbies",
-    "clinc150:where_are_you_from",
 ]
+# Veya's actions whose answer the writer writes: their requests are 1 like the labels above.
+actions = ["writer.answer"]
 # Unlabelled: neither 0 nor 1.
 unknown = ["clinc150:oos"]
