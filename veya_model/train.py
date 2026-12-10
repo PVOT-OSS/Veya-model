@@ -103,6 +103,9 @@ class Settings:
     leave_out: float = 0.1  # stage 3: share of actions left out of each batch's candidates
     routing_rows: int = 16  # stage 3: Veya's test sentences in every Veya batch
     ambiguous_rows: int = 6  # stage 3: requests where Veya asks, in every Veya batch
+    ambiguous_weight: float = 0.0  # ... their scores for the actions Veya offers kept equal (squared gap of logits)
+    ambiguous_kd: int = 1  # 0: the teacher, which always prefers one of them, does not distil those requests
+    ambiguous_noise: int = 0  # 1: typed-noise copies of those requests join them (still ambiguous)
     noise_rows: int = 0  # stage 3: typed-noise copies of Veya's requests in every Veya batch (noise.py)
     noise_fillers: int = 0  # 1: the noise may also drop a filler word in ("pls timer 10 min"; noise.toml [filler])
     negative_rows: int = 0  # stage 3: near-miss and excluded-word requests in every Veya batch
@@ -281,6 +284,10 @@ class Trainer:
             if r["action"] != NONE and (text := noise(r["text"], noise_rng)) != r["text"]:
                 self.noisy.append({"text": text, "action": r["action"], "slots": None, "writer": 0.0})
         self.ambiguous = [r for r in data.ambiguous.get("train", []) if set(r["actions"]) <= set(self.card_actions)]
+        if s.ambiguous_noise:
+            amb_rng = random.Random(f"{s.seed}/ambiguous-noise")
+            self.ambiguous += [{**r, "text": t} for r in list(self.ambiguous) for _ in range(2)
+                               if (t := noise(r["text"], amb_rng)) != r["text"]]
         self.negatives = [n for n in data.negatives["train"] if n["action"] in allowed]
         self.misses = [{**n, "writer": 0.0 if n["action"] != NONE else None} for n in self.negatives
                        if n["kind"] in ("near_miss", "excluded")]
@@ -337,7 +344,8 @@ class Trainer:
             if s.tokenizer_phrases:  # words of the distillation phrases get pieces of their own
                 from veya_model import phrases
 
-                corpus += phrases.build(s.tokenizer_phrases.split(","), phrases.evaluated(data.splits),
+                exclude = phrases.evaluated(data.splits)
+                corpus += phrases.build(s.tokenizer_phrases.split(","), exclude,
                                         s.teacher.split(",")[0] or "multilingual-e5-small", s.rkd_cap, s.seed)
             self.tok = encoder.train_tokenizer(corpus, s.vocab)
             config = Config(vocab=self.tok.get_vocab_size(), dim=s.dim, layers=s.layers, heads=s.heads, ff=s.ff,
@@ -349,8 +357,8 @@ class Trainer:
                 from veya_model import phrases
 
                 first = s.teacher.split(",")[0]
-                self.words = phrases.build(s.rkd_sets.split(","), phrases.evaluated(data.splits), first, s.rkd_cap,
-                                           s.seed)
+                exclude = phrases.evaluated(data.splits)
+                self.words = phrases.build(s.rkd_sets.split(","), exclude, first, s.rkd_cap, s.seed)
             elif s.rkd_vocabulary == "teacher":
                 from veya_model.teacher import words as teacher_words
 
@@ -408,6 +416,12 @@ class Trainer:
         loss = contrastive(logits, target, n_cards)
         parts = {"contrastive": loss.item()}
         total = loss
+        shared = [(i, list(t)) for i, t in enumerate(targets) if isinstance(t, dict) and len(t) > 1]
+        if self.s.ambiguous_weight and shared:  # where Veya asks, neither action may pull ahead of the other
+            gaps = [((logits[i, js] - logits[i, js].mean()) ** 2).mean() for i, js in shared]
+            close = torch.stack(gaps).mean()
+            parts["ambiguous"] = close.item()
+            total = total + self.s.ambiguous_weight * close
 
         if self.s.view_weight:
             view = self._card_view(card_texts, a)
@@ -450,7 +464,10 @@ class Trainer:
                 rkd = relational(student, teacher, self.s.rkd_temperature, self.s.kd_temperature)
                 parts["rkd"] = rkd.item()
                 total = total + self.s.rkd_weight * rkd
-            real = (target[:, n_cards] < 0.5).nonzero().squeeze(1)
+            distil = target[:, n_cards] < 0.5
+            if not self.s.ambiguous_kd:
+                distil &= target.max(1).values > 0.999
+            real = distil.nonzero().squeeze(1)
             if len(real) and self.s.kd_weight:
                 teacher_p = torch.softmax((tr[real] @ tc.T) / self.s.kd_temperature, 1)
                 kd = F.kl_div(torch.log_softmax(logits[real, :n_cards], 1), teacher_p, reduction="batchmean")

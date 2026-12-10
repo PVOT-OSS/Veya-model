@@ -24,7 +24,7 @@ from veya_model.expand import Expander, SlotValues, expander
 from veya_model.matcher import HANDLER_CHECKS, SETTINGS_PAGES, Matcher
 
 UNSURE = frozenset(c.intent for c in HANDLER_CHECKS if c.mirrored != "yes")
-SHARES = {"train": 0.4, "validation": 0.3, "test": 0.3}
+SHARES = {"train": 0.4, "validation": 0.3, "test": 0.3}  # of the first draw; build() adds more to train
 
 
 @dataclass(frozen=True)
@@ -104,6 +104,14 @@ def split(rows: Iterable[Ambiguous], seed: int, exclude: Mapping[str, str] = {})
     return sorted(out, key=lambda r: (r.split, r.text))
 
 
-def build(seed: int, per_phrase: int = 120, exclude: Mapping[str, str] = {}) -> list[Ambiguous]:
-    gen = expander(values=CrossValues(), seed=seed)
-    return split(collect(gen, per_phrase), seed, exclude)
+def build(seed: int, per_phrase: int = 120, exclude: Mapping[str, str] = {}, more: int = 600) -> list[Ambiguous]:
+    """The seeded 40/30/30 split of [per_phrase] sentences per phrase, then, for training only, every further
+    ambiguous sentence [more] sentences per phrase find (another seed): Veya's ambiguities are few templates ("open
+    {page}"), so a near-complete set of their sentences teaches the pattern, not 30 examples of it. Validation and
+    test stay as the first draw made them."""
+    rows = split(collect(expander(values=CrossValues(), seed=seed), per_phrase), seed, exclude)
+    if more:
+        known = {r.text for r in rows} | set(exclude)
+        extra = collect(expander(values=CrossValues(), seed=seed + 1), more)
+        rows += [Ambiguous(r.text, r.actions, "train") for r in extra if r.text not in known]
+    return sorted(rows, key=lambda r: (r.split, r.text))

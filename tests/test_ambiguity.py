@@ -3,7 +3,7 @@
 
 import unittest
 
-from veya_model.ambiguity import Ambiguous, ambiguous, split
+from veya_model.ambiguity import Ambiguous, ambiguous, build, split
 from veya_model.matcher import english
 
 
@@ -25,6 +25,14 @@ class AmbiguityTest(unittest.TestCase):
         self.assertEqual(once, split(rows, 1, exclude={"open page 3": "test"}))
         self.assertEqual(9, len(once))
         self.assertEqual({"train": 4, "validation": 2, "test": 3}, {s: sum(r.split == s for r in once) for s in ("train", "validation", "test")})
+
+    def test_build_adds_more_training_rows_and_keeps_evaluation_as_drawn(self):
+        first = build(1, per_phrase=10, more=0)
+        more = build(1, per_phrase=10, more=40)
+        evaluation = [r for r in first if r.split != "train"]
+        self.assertEqual(evaluation, [r for r in more if r.split != "train"])
+        self.assertGreater(len(more), len(first))
+        self.assertFalse({r.text for r in more if r.split == "train"} & {r.text for r in evaluation})
 
 
 if __name__ == "__main__":

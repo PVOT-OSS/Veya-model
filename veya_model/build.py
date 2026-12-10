@@ -329,7 +329,9 @@ def data_card(b: Build, sums: Mapping[str, str], root: Path = ROOT) -> str:
         "",
         "Requests where Veya's rules ask which of two actions the user means (`veya_model/ambiguity.py`): every "
         "phrase expanded with every action's slot values, kept when the matcher answers `ambiguous` and no "
-        "unmirrored handler check could decide. Split by text, 40/30/30; used to fit and test the clarify margin.",
+        "unmirrored handler check could decide. Split by text, 40/30/30; used to fit and test the clarify margin. "
+        "Training also gets every further ambiguous sentence a larger draw finds (texts of validation and test "
+        "excluded).",
         "",
         "| Split | Rows | Actions offered |",
         "| --- | ---: | --- |",
