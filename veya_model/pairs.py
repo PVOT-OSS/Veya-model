@@ -208,7 +208,9 @@ def routing(normalize: Callable[[str], str]) -> list[dict]:
                 continue
             seen.add(text)
             action, engine = (card_action(row.intent) if row.intent else NONE), group
-            if row.intent is None:
+            if row.intent is None and row.model:  # the rules find nothing; the app asks the model, which knows
+                action = row.model
+            elif row.intent is None:
                 found = full.resolve(row.text, veto=row.veto or None)
                 if found.kind == "matched" and found.intent not in unsure:
                     action, engine = card_action(found.intent), FULL_ENGINE

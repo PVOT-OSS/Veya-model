@@ -12,7 +12,8 @@ Each row names its source test in Veya (at the commit in veya.toml):
 Each file builds its engine from a different set of handlers; the matcher uses the same set.
 
 `veto` names intents that a handler check this matcher does not mirror (docs/matcher.md) rejects in
-Veya for that sentence; the row says which check. Slots are compared only where the test shows them.
+Veya for that sentence; the row says which check. Slots are compared only where the test shows them. `model` is
+the card the model should give where the rules find nothing and Veya consults it.
 """
 
 import unittest
@@ -65,6 +66,7 @@ class Row:
     source: str
     slots: dict = field(default_factory=dict)
     veto: tuple = ()
+    model: str | None = None  # where Veya's rules answer nothing and consult the model: the card it should give
 
 
 ROWS = {
@@ -134,7 +136,8 @@ ROWS = {
             Row("what can you do", "talk.help", "D answersSmallTalk"),
             Row("how are you", "talk.wellbeing", "D answersSmallTalk"),
             Row("bye", "talk.goodbye", "D answersSmallTalk"),
-            Row("hi can you tell me a joke about cats", None, "D answersSmallTalk"),
+            # the rules leave it to the model, which hands it to the writer (WriterAnswerHandler, since 33275a5)
+            Row("hi can you tell me a joke about cats", None, "D answersSmallTalk", model="writer.answer"),
             Row("hello", "talk.greeting", "D answersSmallTalk"),
             Row("what commands can you use", "talk.help", "D routesCommonCommands"),
             Row("which things can I say", "talk.help", "D routesCommonCommands"),
