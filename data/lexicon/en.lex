@@ -13,10 +13,6 @@ please | could you | can you | would you | i want to | i'd like to
 [words utterance.wake]   # dropped only at the start, so names like Veya survive
 hey veya | ok veya | okay veya | veya
 
-# ---------------------------------------------------------------------------------------------
-# Numbers
-# ---------------------------------------------------------------------------------------------
-
 [values number]
 zero = 0
 one = 1
@@ -64,10 +60,6 @@ seventy = 70
 eighty = 80
 ninety = 90
 
-# ---------------------------------------------------------------------------------------------
-# Durations
-# ---------------------------------------------------------------------------------------------
-
 [values duration.unit]   # seconds
 second = 1
 seconds = 1
@@ -102,10 +94,6 @@ of | an | a
 
 [words duration.and.half]   # after a unit: "two hours and a half"
 a half
-
-# ---------------------------------------------------------------------------------------------
-# Times and dates
-# ---------------------------------------------------------------------------------------------
 
 [words time.filler]
 at | on | for | by | the | this | o'clock | oclock | in the
@@ -161,10 +149,6 @@ tues = 2
 thur = 4
 thurs = 4
 
-# ---------------------------------------------------------------------------------------------
-# Device
-# ---------------------------------------------------------------------------------------------
-
 [intent device.battery]
 0.95 ((what's|what is|how much|show|check)( is)? )?((my|the) )?(phone )?battery( (level|percentage|status|life|charge))?( (left|remaining|now))?
 0.95 how much (charge|battery)( do i have| is)?( left)?
@@ -213,16 +197,57 @@ find hub | find my device | find my mobile | find my phone
 
 [intent app.open]   # "start" sits lower so "start the torch" and "start an email …" keep theirs
 0.8 (open|launch|run)( the)?( {app})?( app)?
-0.7 start( the)?( {app})?( app)?
+0.7 start( the)?( (?!battery\b){app})?( app)?
 
-# ---------------------------------------------------------------------------------------------
-# Settings pages
-# ---------------------------------------------------------------------------------------------
+# App Actions other apps declare, one section per built-in intent. A slot is named after the
+# intent's parameter without dots ("exercise.name" is {exerciseName}); <capability.app> holds the
+# apps that declare the intent. Without an app named, a phrase sits below Veya's own.
+[words capability.link]   # joins an app's own example request to the app's name
+in | on | with | using
+
+[intent actions.intent.START_EXERCISE]
+0.9 (start|begin|track)( a| an| my)?( {exerciseName})? (workout|session|exercise|activity) (in|on|with|using) {app=<capability.app>}( app)?
+0.9 (start|begin|track)( a| an| my)? {exerciseName} (in|on|with|using) {app=<capability.app>}( app)?
+0.7 (start|begin)( a| an| my) {exerciseName=\S+}( workout| session)?
+
+[intent actions.intent.STOP_EXERCISE]
+0.9 (stop|end|finish)( my| the)?( {exerciseName})? (workout|session|exercise|activity) (in|on|with|using) {app=<capability.app>}( app)?
+0.9 (stop|end|finish)( my| the)? {exerciseName} (in|on|with|using) {app=<capability.app>}( app)?
+0.7 (stop|end|finish) my {exerciseName=\S+}( workout| session)?
+
+[intent actions.intent.PAUSE_EXERCISE]
+0.9 pause( my| the)?( {exerciseName})? (workout|session|exercise|activity) (in|on|with|using) {app=<capability.app>}( app)?
+0.9 pause( my| the)? {exerciseName} (in|on|with|using) {app=<capability.app>}( app)?
+0.7 pause my {exerciseName=\S+}( workout| session)?
+
+[intent actions.intent.CREATE_MESSAGE]   # only with the app named; without it Veya's own texting runs
+1 (text|message|send a (text|message) to|write to) {messageRecipientName} <command.app.link> {app=<capability.app>}( app)?( <text.body.lead> {messageText})?
+1 (text|message|send a (text|message) to|write to) {messageRecipientName} <text.body.lead> {messageText} <command.app.link> {app=<capability.app>}( app)?
+1 <command.app.link> {app=<capability.app>},? (text|message|write to) {messageRecipientName}( <text.body.lead> {messageText})?
+
+[intent actions.intent.CREATE_CALL]   # only with the app named; without it Veya's own calling runs
+1 (call|ring|phone|video call|voice call) {callParticipantName} <command.app.link> {app=<capability.app>}( app)?
+1 <command.app.link> {app=<capability.app>},? (call|ring|video call|voice call) {callParticipantName}
+
+[intent actions.intent.OPEN_APP_FEATURE]   # <capability.inventory.feature> holds the features apps list
+0.95 (open|show|show me|go to|take me to)( the| my)? {feature=<capability.inventory.feature>}( page| screen| tab| section)? (in|on) {app=<capability.app>}( app)?
+0.95 (open|launch) {app=<capability.app>}( app)? (to|and (open|show|go to))( the| my)? {feature=<capability.inventory.feature>}( page| screen| tab| section)?
+
+[intent actions.intent.GET_THING]   # above Veya's own "search my app for", so the app's search wins
+0.95 (search for|search|find|look up|look for) {thingName} (in|on|with|using) {app=<capability.app>}( app)?
+0.95 (search|look in|search in) {app=<capability.app>}( app)? for {thingName}
+
+# Shortcuts other apps declare; <shortcut.label> and <shortcut.app> are filled at runtime.
+# A label alone sits below Veya's own phrases, so "battery" or "wifi" keep theirs.
+[intent app.shortcut]
+0.9 {label=<shortcut.label>} (in|on|with|using|from) {app=<shortcut.app>}( app)?
+0.9 (open |use |launch )?{app=<shortcut.app>}( app)?( and| to)? {label=<shortcut.label>}
+0.7 (open )?{label=<shortcut.label>}
 
 [intent settings.open]
 0.95 ((open|show|go to) )?(the )?(system )?settings
 0.95 ((open|show|go to) )?(the )?{page=<pages>} settings
-0.85 (open|show|go to) (the )?{page=<pages>}( page)?
+0.8 (open|show|go to) (the )?{page=<pages>}( page)?
 
 [words settings.page.wifi]
 wifi | wi-fi | wi fi
@@ -370,7 +395,8 @@ alarm | alarms | timer | timers
 
 [words call.not.contact]   # "call someone" asks who; "phone battery left" is about the phone
 someone | somebody | anyone | anybody | a number | a contact | number | contact
-battery | info | information | details | settings | storage | version
+battery | info | information | details | settings | storage | version | full | charged
+me
 
 [intent command.call.contact]   # a name, not a number: needs the phone's contacts
 0.9 (call|ring|phone|dial) (?!<call.not.contact>\b){subject}
@@ -679,10 +705,6 @@ ago | before today
 0.95 what (date|day)( of the week)?( is it| will it be| was it| is| was| falls on)? {subject}
 0.95 when is {subject}
 
-# ---------------------------------------------------------------------------------------------
-# The phone's calendars
-# ---------------------------------------------------------------------------------------------
-
 [intent calendar.next]
 0.95 (what's|what is|when is|when's)( my)? next (meeting|event|appointment|call)
 0.95 (my )?next (meeting|event|appointment)
@@ -757,6 +779,18 @@ not smart | not good | confusing
 0.9 (that's|that is|thats|this is|it's|its)( (<talk.very>))* (wrong|not (right|it|what i (meant|asked|wanted)))
 0.9 (you|u) (suck|got it wrong|don't understand|dont understand|never understand)( me)?
 0.9 (that's|thats|that is|you're|youre) not helpful
+
+# ---- A request nothing matched that has one of these reads as conversation, not a missed command:
+# Veya answers it warmly (or hands it to the writer) instead of "I didn't catch that"
+[words talk.conversation]
+i feel | i'm feeling | im feeling | i am feeling | i'm so | im so | i am so
+i'm sad | i'm bored | i'm lonely | i'm tired | i'm happy | i'm stressed | i'm scared | i'm worried
+im sad | im bored | im lonely | im tired | im happy | im stressed | im scared | im worried
+do you | are you | have you ever | what do you think | what's your favorite | what's your favourite
+what is your favorite | what is your favourite | tell me about yourself | tell me something
+can we talk | let's talk | lets talk | talk to me | let's chat | lets chat | chat with me
+how was your | how's your | how is your | i love | i hate | i miss | i wish | i think
+meaning of life | lol | haha | hehe | lmao
 
 # ---- Open-ended writing, answered by the optional writer model (the understanding model also
 # hands it requests nothing else fits). The whole request goes to the writer.
@@ -928,8 +962,11 @@ enjoy | stay | safe | congrats | congratulations | welcome | pm | fyi | asap | r
 [words me.possessive]   # "call my mom": dropped before a saved relation
 my | our
 
-[words me.field.name]   # "my name is …" fills the user's card, not a relation
-name | full name
+[words me.field.name]   # "my name is …" and "call me …" fill the user's card, not a relation
+name | full name | me
+
+[words me.not.name]   # "call me back later" isn't a name
+back | later | when | if | at | in | on | tomorrow | tonight | now | soon | please
 
 [words me.field.phone]
 number | phone number | mobile number | cell number | phone | mobile | cell
@@ -940,6 +977,7 @@ email | email address | e-mail | e-mail address
 [words me.not.relation]   # "my battery is low" is about the phone, not someone to remember
 battery | wifi | wi-fi | bluetooth | internet | connection | signal | data | screen | storage
 memory | torch | flashlight | alarm | timer | volume | location | camera | question | problem
+what | who | where | when | which | how | why
 
 [intent me.name]
 0.95 (who am i|what's my name|what is my name|whats my name|do you know my name|do you know who i am|tell me my name)
@@ -959,6 +997,21 @@ memory | torch | flashlight | alarm | timer | volume | location | camera | quest
 0.95 remember( that)? my {relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}} is( at)? {value}
 0.9 remember( that)? {relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}} is (?!my )(at )?{value}
 0.9 my (?!<me.not.relation>\b){relation=[\p{L}'-]+(?: [\p{L}'-]+){0,2}} is( at)? {value}
+0.95 call {relation=me} (?!<me.not.name>\b){value=[\p{L}'-]+(?: [\p{L}'-]+)?}
+
+# ---------------------------------------------------------------------------------------------
+# Follow-ups: change the action Veya just ran. {value} goes in whichever detail its parsers read;
+# any other slot names the detail it fills.
+# ---------------------------------------------------------------------------------------------
+
+[intent follow.up]
+0.95 (?:make it|make that|change it to|change that to|set it to|set it for) {value}
+0.95 (?:and|what about|how about) (?:for |on )?{value}
+0.95 no,? {value} instead
+0.95 no,? {value}
+0.95 (?:instead|actually),? {value}
+0.95 {value} instead
+0.95 (?:say|saying|tell (?:him|her|them)) {body}
 
 # ---------------------------------------------------------------------------------------------
 # Action cards: how each built-in action reads to the on-device model. `says` is its name,
@@ -1219,6 +1272,56 @@ says: Hear that Veya got it wrong
 example: you're useless
 example: that's wrong
 example: you don't understand
+
+[card actions.intent.START_EXERCISE]
+says: Start a workout
+slot exerciseName: text
+example: start a {exerciseName} workout
+example: track my {exerciseName}
+example: start a workout
+
+[card actions.intent.STOP_EXERCISE]
+says: Stop a workout
+slot exerciseName: text
+example: stop my {exerciseName}
+example: end my workout
+example: finish my {exerciseName} session
+
+[card actions.intent.PAUSE_EXERCISE]
+says: Pause a workout
+slot exerciseName: text
+example: pause my {exerciseName}
+example: pause my workout
+example: pause the {exerciseName} session
+
+[card actions.intent.CREATE_MESSAGE]
+says: Send a message in the app
+slot messageRecipientName: person
+slot messageText: text
+example: message {messageRecipientName}
+example: text {messageRecipientName} saying {messageText}
+example: write to {messageRecipientName}
+
+[card actions.intent.CREATE_CALL]
+says: Call in the app
+slot callParticipantName: person
+example: call {callParticipantName}
+example: video call {callParticipantName}
+example: ring {callParticipantName}
+
+[card actions.intent.OPEN_APP_FEATURE]
+says: Open a part of the app
+slot feature: text
+example: open {feature}
+example: show my {feature}
+example: go to the {feature} page
+
+[card actions.intent.GET_THING]
+says: Search inside the app
+slot thingName: text
+example: search for {thingName}
+example: find {thingName}
+example: look up {thingName}
 
 [card writer.answer]
 says: Write something for you

@@ -18,6 +18,8 @@ only be what Veya itself would answer. It mirrors these Kotlin files at the Veya
 | `intent-engine/…/IntentEngine.kt` | accept at ≥ 0.6; ambiguous when another intent is within 0.1 of the best; confidences and margins as 32-bit floats; ties ordered by handler registration (`app/…/AssistantModule.kt`: device handlers, capability commands, context handlers, phone search, quick replies) |
 | `SettingsPage.kt`, `PhoneSearchHandler.kt` | `<pages>` is every settings page's words, `<scopes>` every `search.source.<place>` list's words (apps, settings, contacts, calendar, connected), both built from the lexicon |
 | `VocabularyPhrases.kt` (`VocabularyHandler`, `SummarizeContextHandler`) | `<types>`/`<flags>` are supplied at runtime (`lists=`); intents whose lists are missing are skipped; the messages phrases join only when a type is a message word |
+| `AppCapabilityHandler.kt`, `AppShortcutHandler.kt` | `actions.intent.*` and `app.shortcut` read `<capability.app>`, `<capability.inventory.feature>`, `<shortcut.app>` and `<shortcut.label>`, filled from the installed apps at runtime; without them (the default, and in the generated data) the intents are skipped, and their cards are app cards, not built-in ones |
+| `FollowUps.kt` | not mirrored: `follow.up` only changes the action Veya just ran, so like `command.app` it is a helper, never resolved alone |
 | `EmailCommand.kt` | two handlers on compose.email's phrases: `compose.email` (a contact's name) and `compose.email.address` (a typed address, or a number, which it answers with how to text it) |
 
 ```python
@@ -25,7 +27,7 @@ from veya_model.matcher import english
 
 m = english()                                   # the committed en.lex snapshot
 m.resolve("Hey Veya, set a timer for 10 minutes").match.slots   # {'subject': '10 minutes'}
-m.resolve("open wifi").kind                     # 'ambiguous': settings.open 0.85 vs app.open 0.8
+m.resolve("open wifi").kind                     # 'ambiguous': settings.open 0.8 vs app.open 0.8
 english(lists={"types": ["notes"], "flags": ["unread"]})        # with an app's vocabulary
 ```
 

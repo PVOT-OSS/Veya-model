@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from veya_model.cards import (
+    APP_ACTIONS,
     CARD_OF,
     KINDS,
     MAX_EXAMPLES,
@@ -17,9 +18,10 @@ from veya_model.cards import (
     card_action,
     cards,
     join,
+    of_lexicon,
 )
 from veya_model.lexicon import parse
-from veya_model.matcher import english
+from veya_model.matcher import HELPERS, english
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "data/lexicon/action-cards"
@@ -60,9 +62,22 @@ class CardsTest(unittest.TestCase):
         self.assertEqual((GOLDEN / "app-cards.txt").read_text(encoding="utf-8"), join(built))
 
     def test_every_action_veya_resolves_has_a_card(self):  # ActionCardsTest.everyActionVeyaResolvesHasACard
-        self.assertEqual(set(self.matcher.lexicon.intents) - set(CARD_OF) - {"command.app"}, set(self.by_id))
+        lexicon = self.matcher.lexicon
+        # ActionCardsTest.PHRASES_ONLY: app.shortcut answers with the app's own shortcut, not a card
+        phrases_only = set(CARD_OF) | set(HELPERS) | {"app.shortcut"}
+        self.assertEqual(set(lexicon.intents) - phrases_only, set(lexicon.cards))
+        self.assertEqual({a for a in lexicon.cards if not a.startswith(APP_ACTIONS)}, set(self.by_id))
         self.assertEqual("compose.email", card_action("compose.email.address"))
         self.assertEqual("command.timer", card_action("command.timer"))
+
+    def test_app_action_cards_come_only_from_installed_apps_and_are_well_formed(self):
+        declared = [a for a in self.matcher.lexicon.cards if a.startswith(APP_ACTIONS)]
+        self.assertTrue(declared)
+        for action in declared:
+            self.assertNotIn(action, self.by_id)
+            c = of_lexicon(self.matcher.lexicon, action)
+            self.assertTrue(all(k in KINDS for _, k in c.slots), action)
+            self.assertGreaterEqual(len(c.examples), 3, action)
 
     def test_slots_and_kinds_are_real_ones(self):
         for c in self.cards:

@@ -173,9 +173,14 @@ ROWS = {
                     ("remember mom is Jane Doe", "me.relation.save"), ("my office is at 12 Main St", "me.relation.save"),
                     ("my name is Alex", "me.relation.save"), ("call my mom", "command.call.contact"),
                     ("directions to my office", "command.map"), ("what's my battery", "device.battery"),
-                    ("my battery is low", "device.battery"),
+                    ("my battery is low", "device.battery"), ("call me Mary", "me.relation.save"),
+                    ("is my phone charged", "device.battery"), ("phone full", "device.battery"),
+                    ("phone charged enough", "device.battery"), ("show battery", "device.battery"),
+                    ("start battery", "device.battery"), ("show wifi", "settings.open"), ("call me back later", None),
                 )
             ),
+            # Veya keeps the capitals the user typed ("Al"); the matcher's slots are normalised
+            Row("call me Al", "me.relation.save", "C savesWhatTheUserSaysAndAnswersFromIt", slots={"value": "al"}),
             Row("set a timer for 10 minutes", "command.timer", "C understandsEachCommand"),
             Row("10 minute timer", "command.timer", "C understandsEachCommand"),
             Row("set an alarm for 7am", "command.alarm", "C understandsEachCommand"),

@@ -36,6 +36,7 @@ NONE = "none"  # not a card: the answer when no card fits
 TEXT = "text"
 KINDS = frozenset({TEXT, "number", "duration", "time", "date", "person", "place"})
 MAX_EXAMPLES = 10
+APP_ACTIONS = "actions.intent."  # cards for the built-in intents installed apps declare, not Veya's own
 
 # Handlers and sections that answer with another action's card (ActionCardsTest.PHRASES_ONLY, PHRASES_OF):
 # the address emailer shares compose.email's phrases, the messages sections only help read their handler's.
@@ -115,13 +116,15 @@ def phrase_slots(lexicon: Lexicon, intent: str) -> list[str]:
 
 
 def built_in(lexicon: Lexicon) -> list[Card]:
-    """`ActionCards.builtIn`: a card for every `[card]` section, sorted by id."""
-    out = []
-    for action in sorted(lexicon.cards):
-        text = lexicon.cards[action]
-        slots = [(n, text.kinds.get(n, TEXT)) for n in phrase_slots(lexicon, action)]
-        out.append(card(action, text.says, slots, text.examples))
-    return out
+    """`ActionCards.builtIn`: a card for every `[card]` section but an app action's, sorted by id."""
+    return [of_lexicon(lexicon, a) for a in sorted(lexicon.cards) if not a.startswith(APP_ACTIONS)]
+
+
+def of_lexicon(lexicon: Lexicon, action: str) -> Card:
+    """`ActionCards.ofLexicon`: the card of [lexicon]'s `[card]` section for [action]."""
+    text = lexicon.cards[action]
+    slots = [(n, text.kinds.get(n, TEXT)) for n in phrase_slots(lexicon, action)]
+    return card(action, text.says, slots, text.examples)
 
 
 def cards(matcher: Matcher) -> list[Card]:

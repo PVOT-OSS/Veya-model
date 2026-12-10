@@ -109,7 +109,10 @@ REPLY_INTENTS = ("compose.reply",)
 VEYA_ORDER = DEVICE_INTENTS + CAPABILITY_INTENTS + CONTEXT_INTENTS + SEARCH_INTENTS + REPLY_INTENTS
 
 # Lexicon sections that are not intents of their own: `command.app` splits "… in <app>" off a subject.
-HELPERS = {"command.app": "splits a trailing app name off a command's subject; never resolved alone"}
+HELPERS = {
+    "command.app": "splits a trailing app name off a command's subject; never resolved alone",
+    "follow.up": "changes the action Veya just ran (FollowUps.kt); never resolved alone",
+}
 
 # Handlers with an id of their own that match another section's phrases. `EmailCommand.both` registers
 # two emailers on compose.email's phrases: one for contacts' names, one for typed addresses.
@@ -123,7 +126,14 @@ SETTINGS_PAGES = (
 ).split()
 SCOPES = "scopes"  # the words of every place PhoneSearchHandler can narrow a search to
 SEARCH_SCOPES = ("apps", "settings", "contacts", "calendar", "connected")  # SearchScope entries
-RUNTIME_LISTS = ("types", "flags")  # words connected apps declare (VocabularyPhrases.kt)
+RUNTIME_LISTS = (
+    "types",  # words connected apps declare (VocabularyPhrases.kt)
+    "flags",
+    "capability.app",  # installed apps' App Actions (AppCapabilityHandler.kt)
+    "capability.inventory.feature",
+    "shortcut.app",  # installed apps' shortcuts (AppShortcutHandler.kt)
+    "shortcut.label",
+)
 _PAGE_WORDS = "settings.page."
 _SCOPE_WORDS = "search.source."
 _MESSAGE_WORDS = "vocabulary.message"

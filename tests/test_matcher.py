@@ -143,7 +143,8 @@ class ExpandTest(unittest.TestCase):
             "remember that sam lee is my brother", "remember my office is 12 main st", "remember mom is jane doe",
             "my office is at 12 main st", "my name is alex", "call my mom", "directions to my office",
             "damn you are fast", "you process so fast", "good job veya", "that was quick", "you're useless",
-            "that's not what i meant",
+            "that's not what i meant", "call me mary", "call me back later", "phone full", "phone charged enough",
+            "show battery", "start battery", "show wifi",
         ]  # fmt: skip
         matched = 0
         for phrases in m.phrases.values():
@@ -156,7 +157,9 @@ class ExpandTest(unittest.TestCase):
 
     def test_every_phrase_of_the_snapshot_compiles(self):
         lexicon = load(ROOT / "data/lexicon/en.lex")
-        m = english(lists={"types": ["notes"], "flags": ["unread"]})
+        installed = {"capability.app": ["strava"], "capability.inventory.feature": ["history"]}
+        installed |= {"shortcut.app": ["camera"], "shortcut.label": ["selfie"]}
+        m = english(lists={"types": ["notes"], "flags": ["unread"], **installed})
         for intent in lexicon.intents:
             self.assertEqual(len(lexicon.phrases[intent]), len(m.compile(intent)), intent)
 

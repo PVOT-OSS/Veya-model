@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from veya_model.cards import APP_ACTIONS
 from veya_model.expand import NOT_GENERATED, Expander, SlotValues, expander, main
 from veya_model.lexicon import parse
 from veya_model.matcher import SHARED_PHRASES, Matcher
@@ -44,9 +45,13 @@ class ExpandTest(unittest.TestCase):
     def test_every_intent_yields_sentences(self):
         matcher = self.gen.matcher
         self.assertEqual(set(matcher.intents), {s.intent for s in self.sentences})
-        self.assertEqual({}, matcher.skipped)  # the default runtime lists cover every intent
-        self.assertEqual({"command.app"}, set(NOT_GENERATED))
-        self.assertEqual(set(matcher.lexicon.intents) - set(NOT_GENERATED), set(matcher.intents) - set(SHARED_PHRASES))
+        # Installed apps' actions and shortcuts exist only on a phone that has those apps: no default lists
+        installed = {i for i in matcher.lexicon.intents if i == "app.shortcut" or i.startswith(APP_ACTIONS)}
+        self.assertEqual(installed, set(matcher.skipped))
+        self.assertEqual({"command.app", "follow.up"}, set(NOT_GENERATED))
+        self.assertEqual(
+            set(matcher.lexicon.intents) - set(NOT_GENERATED) - installed, set(matcher.intents) - set(SHARED_PHRASES)
+        )
 
     def test_typed_addresses_only_for_the_address_handler(self):
         for sentence in self.sentences:
