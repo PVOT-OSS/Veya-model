@@ -120,6 +120,9 @@ class Settings:
     rkd_temperature: float = 0.05  # the student's; the teacher's is kd_temperature
     rkd_sets: str = ""  # phase 2.3: words and phrases from phrases.SETS ("words,wordnet,dialogue") instead of rkd_vocabulary
     rkd_cap: int = 0  # ... at most this many per set (0: all)
+    phrases_from: str = ""  # leave out of the phrases the evaluation requests of this data directory, not --data's
+    # (a run trained on an all-actions build but evaluated on the protocol's: the same phrases as its stage 1, whose
+    # teacher embeddings are then cached)
     tokenizer_phrases: str = ""  # stage 1 from scratch: also train the tokenizer on these phrase sets
     scope: int = 0  # 1: the embedding's last dimension is a learned in-scope score (encoder.DualEncoder)
     scope_weight: float = 0.0  # ... also trained directly: in scope (a card is the target) or not, in Veya batches
@@ -344,7 +347,7 @@ class Trainer:
             if s.tokenizer_phrases:  # words of the distillation phrases get pieces of their own
                 from veya_model import phrases
 
-                exclude = phrases.evaluated(data.splits)
+                exclude = phrases.evaluated(self._evaluated_splits(data))
                 corpus += phrases.build(s.tokenizer_phrases.split(","), exclude,
                                         s.teacher.split(",")[0] or "multilingual-e5-small", s.rkd_cap, s.seed)
             self.tok = encoder.train_tokenizer(corpus, s.vocab)
@@ -357,7 +360,7 @@ class Trainer:
                 from veya_model import phrases
 
                 first = s.teacher.split(",")[0]
-                exclude = phrases.evaluated(data.splits)
+                exclude = phrases.evaluated(self._evaluated_splits(data))
                 self.words = phrases.build(s.rkd_sets.split(","), exclude, first, s.rkd_cap, s.seed)
             elif s.rkd_vocabulary == "teacher":
                 from veya_model.teacher import words as teacher_words
@@ -368,6 +371,9 @@ class Trainer:
             self.teacher["word"] = {w: i for i, w in enumerate(self.words)}
             self.teacher["W"] = teacher_embeddings(s.teacher, self.words, "request", max(8, s.threads))
         self.log: dict = {"settings": asdict(self.s), "init": str(init) if init else None, "stages": {}}
+
+    def _evaluated_splits(self, data: Data):
+        return Data.load(Path(self.s.phrases_from)).splits if self.s.phrases_from else data.splits
 
     def _teacher_cards(self, card_texts: Sequence[str]) -> torch.Tensor:
         s = self.s
