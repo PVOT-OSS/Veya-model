@@ -18,7 +18,8 @@ offers: asking with them is right, acting on one of them is a coin flip.
 
 `fit_none_score` moves `none`'s score to where validation's top-1 is best; `fit_temperature` picks `T` by
 negative log-likelihood on validation; `choose` picks the threshold and margin
-on validation by the utility below; `ece` is the expected calibration error of the top probability.
+on validation by the utility below; `ece` is the expected calibration error of the top probability;
+`fit_correction_recall` picks how close two requests' embeddings must be for Veya to reuse a correction.
 """
 
 from __future__ import annotations
@@ -101,6 +102,27 @@ def fit_none_score(rows: Sequence[Sequence[float]], gold: Sequence[int], none_sc
         if right > best_right:
             best, best_right = score, right
     return best
+
+
+# A user keeps a handful of corrections and every request is checked against all of them, so a pair rate of
+# 1e-4 recalls a wrong one for about one request in a thousand with ten corrections kept.
+CORRECTION_RATE = 1e-4
+
+
+def fit_correction_recall(same: Sequence[float], different: Sequence[float], n_same: int, n_different: int,
+                          rate: float = CORRECTION_RATE, low: float = 0.8, high: float = 0.995,
+                          step: float = 0.005) -> dict:
+    """The smallest cosine on a grid from [low] to [high] at or above which at most [rate] of the [n_different]
+    pairs of requests for different actions fall ([different] need only hold those at or above [low]), and the
+    share of the [n_same] pairs for the same action it recalls ([same]: those at or above [low])."""
+    steps = round((high - low) / step)
+    for k in range(steps + 1):
+        t = round(low + k * step, 4)
+        wrong = sum(c >= t for c in different)
+        if wrong <= rate * n_different or k == steps:
+            return {"threshold": t, "different_recalled": wrong / n_different if n_different else 0.0,
+                    "same_recalled": sum(c >= t for c in same) / n_same if n_same else 0.0}
+    raise AssertionError("unreachable")
 
 
 def ece(confidence: Sequence[float], correct: Sequence[bool], bins: int = 15) -> float:

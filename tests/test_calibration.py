@@ -12,6 +12,7 @@ from veya_model.calibration import (
     choose,
     decide,
     ece,
+    fit_correction_recall,
     fit_none_score,
     fit_temperature,
     nll,
@@ -165,3 +166,18 @@ class OrderTest(unittest.TestCase):
             if base.outcome == ACT:
                 self.assertEqual(base.action, moved.action)
             self.assertEqual(set(base.choices), set(moved.choices))
+
+
+class CorrectionRecallTest(unittest.TestCase):
+    def test_the_threshold_keeps_wrong_recalls_under_the_rate(self):
+        different = [0.81, 0.86, 0.905, 0.95]  # the close ones of 10,000 pairs, of which one may be recalled
+        same = [0.82, 0.9, 0.93, 0.97, 0.99]
+        got = fit_correction_recall(same, different, n_same=10, n_different=10_000, rate=1e-4)
+        self.assertEqual(0.91, got["threshold"])
+        self.assertEqual(1 / 10_000, got["different_recalled"])
+        self.assertEqual(0.3, got["same_recalled"])
+
+    def test_nothing_close_takes_the_lowest_threshold(self):
+        got = fit_correction_recall([0.9], [], n_same=1, n_different=100, low=0.8)
+        self.assertEqual(0.8, got["threshold"])
+        self.assertEqual(1.0, got["same_recalled"])

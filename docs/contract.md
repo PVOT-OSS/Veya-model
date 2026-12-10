@@ -52,7 +52,7 @@ examples: <request> | <request> | …
 | `veya-encoders-<version>.tflite` | Both encoders in one LiteRT file, int8 weights, sharing the backbone: signature `request` (request encoder, slot tagger, needs_writer) and signature `action` (action encoder) |
 | `tokenizer.json` | Tokenizer, versioned with the model (lower-case WordPiece, Hugging Face `tokenizers` format) |
 | `actions.json` | Veya's built-in action cards (`action`, `says`, `slots`, `examples`, `text`) and their embeddings from the `action` signature |
-| `labels.json` | Contract version, model version, lexicon commit, actions in `actions.json` order, slots, BIO tags, signatures, calibration (`temperature`, `none_score`, `abstain_threshold`, `clarify_margin`), `needs_writer_threshold` |
+| `labels.json` | Contract version, model version, lexicon commit, actions in `actions.json` order, slots, BIO tags, signatures, calibration (`temperature`, `none_score`, `abstain_threshold`, `clarify_margin`; optional `correction_recall`), `needs_writer_threshold` |
 | `card.md` | Model card and data card |
 | `SHA256SUMS` | Checksums; the app pins each file by SHA-256 |
 
@@ -111,6 +111,11 @@ The model is consulted when no rule matches or several tie, and its action is us
 threshold. Slot spans the model finds go through Veya's own parsers (times, durations, numbers, names) before
 anything runs. The personal layer adds the user's corrected requests as extra embeddings per action, stored by
 Veya, never sent anywhere.
+
+`correction_recall` (optional, since model 0.2.5) is the request-embedding cosine at or above which two requests
+count as the same one for a stored correction: the lowest at which at most 1 in 10,000 validation pairs of
+requests for different actions (or an action and nothing) is that close. A reader that does not know it keeps
+its own value; unknown fields are ignored, so it needs no new contract version.
 
 ## Versioning
 

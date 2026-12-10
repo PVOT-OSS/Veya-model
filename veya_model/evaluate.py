@@ -93,6 +93,31 @@ class Scorer:
         return torch.cat([q @ a.T, torch.full((len(q), 1), self.none_score)], 1)
 
 
+def correction_pairs(embeddings, actions: Sequence[str], low: float = 0.8, chunk: int = 1024) -> dict:
+    """Cosines at or above [low] between requests ([embeddings], unit rows of a torch tensor) for the same
+    action and for different ones, with the pair counts. Pairs of two `none` requests are left out: nothing
+    says whether reusing a correction between them would be right."""
+    labels = list(actions)
+    code = {a: i for i, a in enumerate(sorted(set(labels)))}
+    ids = torch.tensor([code[a] for a in labels])
+    real = torch.tensor([a != NONE for a in labels])
+    same, different, n_same, n_different = [], [], 0, 0
+    for start in range(0, len(labels), chunk):
+        end = min(start + chunk, len(labels))
+        cos = embeddings[start:end] @ embeddings.T
+        rows = torch.arange(start, end).unsqueeze(1)
+        upper = torch.arange(len(labels)).unsqueeze(0) > rows
+        counted = upper & (real[start:end].unsqueeze(1) | real.unsqueeze(0))
+        alike = (ids[start:end].unsqueeze(1) == ids.unsqueeze(0)) & counted
+        unlike = counted & ~alike
+        n_same += int(alike.sum())
+        n_different += int(unlike.sum())
+        close = cos >= low
+        same += cos[alike & close].tolist()
+        different += cos[unlike & close].tolist()
+    return {"same": same, "different": different, "n_same": n_same, "n_different": n_different}
+
+
 def pct(n: float, d: float) -> float:
     return round(100.0 * n / d, 2) if d else 0.0
 
@@ -271,11 +296,24 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
     val_gold = [r["action"] for r in val] + [tuple(r["actions"]) for r in val_amb]
     threshold, margin, val_utility = calibration.choose(val_probs, val_gold, actions)
 
+    def recall_pairs(rows):
+        unique = {r["text"]: r["action"] for r in rows}
+        return correction_pairs(scorer.requests(list(unique))[0], list(unique.values()))
+
+    val_pairs = recall_pairs(val)
+    recall = calibration.fit_correction_recall(**val_pairs)
+    test_pairs = recall_pairs(data.splits["test"])
+    recall_test = calibration.fit_correction_recall(**test_pairs, low=recall["threshold"], high=recall["threshold"])
+
     result: dict = {
         "calibration": {"temperature": round(temperature, 5), "none_score": round(scorer.none_score, 5),
                         "none_score_trained": round(trained_none, 5),
                         "abstain_threshold": threshold, "clarify_margin": margin,
-                        "validation_utility": round(val_utility, 4), "utility_weights": calibration.UTILITY},
+                        "validation_utility": round(val_utility, 4), "utility_weights": calibration.UTILITY,
+                        "correction_recall": recall["threshold"]},
+        "correction_recall": {"validation": recall, "test": recall_test,
+                              "pairs": {"validation": [val_pairs["n_same"], val_pairs["n_different"]],
+                                        "test": [test_pairs["n_same"], test_pairs["n_different"]]}},
         "splits": {},
     }
     none_column = torch.tensor([x == NONE for x in actions])
