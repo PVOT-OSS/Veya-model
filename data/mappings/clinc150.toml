@@ -32,7 +32,7 @@ change_accent = "none"
 change_ai_name = "none"
 change_language = "none"
 change_speed = "none"
-change_user_name = "me.relation.save"         # "call me mary": Veya saves the user's name (since Veya a36f0f7)
+change_user_name = "me.relation.save"         # "call me mary": Veya saves the user's name (since Veya a36f0f7); see [drop]
 change_volume = "none"
 confirm_reservation = "none"
 cook_time = "none"
@@ -163,3 +163,7 @@ oos = "none"                            # CLINC's own out-of-scope queries
 # CLINC150's greeting holds both hellos and how-are-yous; the second are Veya's talk.wellbeing.
 [split.greeting]
 "talk.wellbeing" = '\b(how|hows|doing|doin|feel|feeling|been|everything|things|life)\b|\bare you\b|\byou (ok|okay|good|alright)\b'
+
+# change_user_name rows that ask to change the name without saying the new one have nothing to save.
+[drop]
+change_user_name = '\b(something (else|different)|different name|(this|new) name|this one|nickname|username)\b|\bchange (the )?name\b|\bchange what you call\b|\bswitch my name\b|\bchange my name( for me)?$'

@@ -15,6 +15,8 @@ Each source's labels map to Veya's actions in `data/mappings/<source>.toml` (rev
 - `[split.<label>]`: `"<action>" = '<regex>'` sends the label's rows whose normalised text the regex finds to
   that action instead (first match in file order), for labels that hold two of Veya's actions, such as
   CLINC150's `greeting` ("hello there", "how are you doing"). The label's own entry is the rest's action.
+- `[drop]`: `<label> = '<regex>'` drops the label's rows the regex finds before anything else, for rows that
+  cannot be the label's action, such as CLINC150 `change_user_name` rows that name no name to save.
 
 Dropping where the rules disagree keeps the data from contradicting what Veya does; keeping trusted rows
 the rules miss is where the model learns phrasings the rules don't know.
@@ -229,6 +231,7 @@ DROP_EMPTY = "dropped: empty after normalising"
 DROP_DISAGREE = "dropped: Veya's rules answer another action"
 DROP_ANSWERED = "dropped: out of scope, but Veya's rules answer it"
 DROP_UNRESOLVED = "dropped: Veya's rules answer none of the listed actions"
+DROP_RULE = "dropped: the mapping's drop rule"
 UNMAPPED = "(unmapped, taken as none)"
 
 
@@ -243,7 +246,15 @@ class Split:
         return next((action for pattern, action in self.rules if pattern.search(text)), self.rest)
 
 
-Target = str | tuple[str, ...] | Split
+@dataclass(frozen=True)
+class Drop:
+    """A label whose rows [pattern] finds are dropped; the others go to [then]."""
+
+    pattern: re.Pattern
+    then: str | tuple[str, ...] | Split
+
+
+Target = str | tuple[str, ...] | Split | Drop
 
 
 def mapping(name: str, actions: Sequence[str], root: Path = MAPPINGS) -> dict[str, Target]:
@@ -264,6 +275,10 @@ def mapping(name: str, actions: Sequence[str], root: Path = MAPPINGS) -> dict[st
         if not isinstance(rest, str) or rest == NONE or unknown:
             raise ValueError(f"{name}.toml: split.{label} needs the label mapped to one action, and actions: {unknown}")
         out[label] = Split(rest, tuple((re.compile(regex), action) for action, regex in rules.items()))
+    for label, regex in document.get("drop", {}).items():
+        if label not in out or out[label] == NONE:
+            raise ValueError(f"{name}.toml: drop.{label} needs the label mapped to an action")
+        out[label] = Drop(re.compile(regex), out[label])
     return out
 
 
@@ -282,6 +297,11 @@ def apply(
         if not text:
             report[(label, DROP_EMPTY, "")] += 1
             continue
+        if isinstance(target, Drop):
+            if target.pattern.search(text):
+                report[(label, DROP_RULE, "")] += 1
+                continue
+            target = target.then
         if isinstance(target, Split):
             target = target(text)
         found = matcher.resolve(text, normalized=True)

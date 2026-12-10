@@ -17,6 +17,7 @@ from veya_model.external import (
     AGREED,
     DROP_ANSWERED,
     DROP_DISAGREE,
+    DROP_RULE,
     DROP_UNRESOLVED,
     EXTERNAL,
     OUT_OF_SCOPE,
@@ -194,6 +195,30 @@ class MappingTest(unittest.TestCase):
             Path(tmp, "t.toml").write_text('[labels]\nhi = "none"\n[split.hi]\n"talk.wellbeing" = "how"\n')
             with self.assertRaises(ValueError):
                 mapping("t", self.matcher.intents, Path(tmp))
+
+    def test_a_drop_rule_drops_the_rows_its_regex_finds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "d.toml").write_text(
+                '[labels]\nrename = "me.relation.save"\n[drop]\nrename = \'\\bdifferent name\\b\'\n'
+            )
+            table = mapping("d", self.matcher.intents, Path(tmp))
+            examples = [Example("you can call me sarah", "rename", TRAIN),
+                        Example("call me a different name", "rename", TRAIN)]
+            rows, report = apply("d", iter(examples), table, self.matcher)
+            self.assertEqual(["you can call me sarah"], [r.text for r in rows])
+            self.assertEqual(1, outcomes(report)[DROP_RULE])
+            Path(tmp, "n.toml").write_text('[labels]\nrename = "none"\n[drop]\nrename = "x"\n')
+            with self.assertRaises(ValueError):
+                mapping("n", self.matcher.intents, Path(tmp))
+
+    def test_clinc150_saves_a_name_only_from_rows_that_say_one(self):
+        table = mapping("clinc150", self.matcher.intents)
+        examples = [Example(t, "change_user_name", TRAIN) for t in
+                    ("you can call me sarah", "change my name to bob", "change my name", "call me something else",
+                     "i want you to call me this new name", "how do i change the name you use to address me")]
+        rows, _ = apply("clinc150", iter(examples), table, self.matcher)
+        self.assertEqual(["you can call me sarah", "change my name to bob"], [r.text for r in rows])
+        self.assertEqual({"me.relation.save"}, {r.action for r in rows})
 
     def test_outcomes(self):
         table = {
