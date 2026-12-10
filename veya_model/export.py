@@ -37,7 +37,7 @@ from veya_model.encoder import CARD_LENGTH, REQUEST_LENGTH, ActionModel, Request
 from veya_model.pairs import GENERATED, Data
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTRACT = "0.4"
+CONTRACT = "0.5"
 
 
 def _contract_version() -> str:

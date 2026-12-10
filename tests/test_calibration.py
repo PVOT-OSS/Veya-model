@@ -72,6 +72,10 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(decide([0.1, 0.1, 0.8], ACTIONS, 0.5, 0.1).outcome, ABSTAIN)  # none wins
         asked = decide([0.5, 0.45, 0.05], ACTIONS, 0.3, 0.1)
         self.assertEqual((asked.outcome, asked.choices), (ASK, ("command.timer", "command.alarm")))
+        # two cards that tie ask even when neither alone reaches the threshold, if together they do
+        tie = decide([0.48, 0.47, 0.05], ACTIONS, 0.75, 0.05)
+        self.assertEqual((tie.outcome, tie.choices), (ASK, ("command.timer", "command.alarm")))
+        self.assertEqual(decide([0.35, 0.33, 0.32], ACTIONS, 0.75, 0.05).outcome, ABSTAIN)  # together too unsure
         # a close second that is `none` is not offered as a choice
         self.assertEqual(decide([0.5, 0.0, 0.5 - 1e-6], ACTIONS, 0.3, 0.1).outcome, ACT)
 
@@ -95,6 +99,14 @@ class DecideTest(unittest.TestCase):
         _, margin, _ = choose(probs, gold, ACTIONS)
         self.assertGreater(margin, 0.04)
         self.assertLess(margin, 0.82)
+
+    def test_choose_takes_the_smallest_margin_that_does_as_well(self):
+        # ties at a gap of 0.04: margins 0.05 to 0.3 ask on them alike; 0.2 and 0.3 also ask on one clear row in
+        # three thousand that they get right by asking instead of wrong by acting, a gain under the tolerance
+        probs = [[0.9, 0.08, 0.02]] * 3000 + [[0.48, 0.44, 0.08]] * 20 + [[0.55, 0.38, 0.07]]
+        gold = ["command.timer"] * 3000 + [("command.alarm", "command.timer")] * 20 + ["command.alarm"]
+        _, margin, _ = choose(probs, gold, ACTIONS)
+        self.assertEqual(0.05, margin)
 
     def test_choose_abstains_on_uncertain_rows(self):
         probs = [[0.95, 0.03, 0.02]] * 50 + [[0.4, 0.35, 0.25]] * 50

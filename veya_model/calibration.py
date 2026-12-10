@@ -7,8 +7,10 @@ Per request the model gives one cosine score per candidate card, and `none` gets
 `none_score` (`none` is no card: it wins when no card beats that score). With the temperature `T` from
 `labels.json`, `p = softmax(scores / T)` over the cards and `none`. Then (docs/contract.md):
 
-- **abstain** when `none` wins or the best probability is below the abstain threshold;
-- **ask** when the best two probabilities are within the clarify margin;
+- **abstain** when `none` wins;
+- **ask** when the best two cards are within the clarify margin and together reach the abstain threshold (two
+  actions that tie share the probability, so neither alone can reach a threshold above one half);
+- **abstain** when the best probability is below the abstain threshold;
 - **act** on the best action otherwise.
 
 A request's right answer is an action, `none`, or (where Veya's own rules ask) a tuple of the actions Veya
@@ -157,13 +159,16 @@ def decide(probs: Sequence[float], actions: Sequence[str], threshold: float, mar
     # Ties never depend on the order the cards came in: `none` wins a tie, and two cards that tie are asked about.
     order = sorted(range(len(probs)), key=lambda i: (-probs[i], actions[i] != NONE, actions[i]))
     best = order[0]
-    if actions[best] == NONE or probs[best] < threshold:
+    if actions[best] == NONE:
         return Decision(ABSTAIN, None)
     if len(order) > 1:
         second = order[1]
         gap = probs[best] - probs[second]
-        if (gap < margin or gap == 0.0) and actions[second] != NONE:
+        if ((gap < margin or gap == 0.0) and actions[second] != NONE
+                and probs[best] + probs[second] >= threshold):
             return Decision(ASK, None, (actions[best], actions[second]))
+    if probs[best] < threshold:
+        return Decision(ABSTAIN, None)
     return Decision(ACT, actions[best])
 
 
@@ -195,6 +200,7 @@ def utility(
 
 THRESHOLDS = tuple(round(0.05 * i, 2) for i in range(0, 20))
 MARGINS = (0.0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3)
+MARGIN_TOLERANCE = 0.001  # utility per request: a tenth of a right action
 
 
 def choose(
@@ -204,11 +210,14 @@ def choose(
     thresholds: Sequence[float] = THRESHOLDS,
     margins: Sequence[float] = MARGINS,
 ) -> tuple[float, float, float]:
-    """(threshold, margin, utility) with the best utility; ties keep the lower threshold and margin."""
-    best = (thresholds[0], margins[0], -math.inf)
-    for t in thresholds:
-        for m in margins:
-            u = utility(probs, gold, actions, t, m)
-            if u > best[2] + 1e-12:
-                best = (t, m, u)
+    """(threshold, margin, utility): the smallest margin whose best utility is within [MARGIN_TOLERANCE] of the best
+    overall, then the best utility at it; ties keep the lower threshold. A wider margin asks on more clear requests
+    for a gain of a few requests in ten thousand, which the validation set cannot tell from noise."""
+    grid = [(t, m, utility(probs, gold, actions, t, m)) for t in thresholds for m in margins]
+    top = max(u for _, _, u in grid)
+    margin = min(m for _, m, u in grid if u >= top - MARGIN_TOLERANCE - 1e-12)
+    best = (thresholds[0], margin, -math.inf)
+    for t, m, u in grid:
+        if m == margin and u > best[2] + 1e-12:
+            best = (t, m, u)
     return best

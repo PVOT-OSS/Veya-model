@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Contract with the Veya app (draft, version 0.4)
+# Contract with the Veya app (draft, version 0.5)
 
 What a released understanding model promises the app, and what the app promises the model. Both repositories
 test against this document. Drafts may change freely; nothing ships until version 1 is agreed. The design is
@@ -79,9 +79,14 @@ Scores are the dot products of the request embedding with every cached card embe
 `none`: `labels.json`'s `none_score`, a constant. `none` is no card; it wins when no card scores above it. Divide
 all scores by the calibration temperature and take the softmax over the cards and `none`. Then:
 
-- **abstain:** `none` wins, or the best probability is below the abstain threshold. Veya does nothing and says so
-  (and may offer the writer when `needs_writer` is at least `needs_writer_threshold`).
-- **ask:** the best two cards are within the clarify margin of each other. Veya offers both as choices.
+In this order:
+
+- **abstain:** `none` wins. Veya does nothing and says so (and may offer the writer when `needs_writer` is at
+  least `needs_writer_threshold`).
+- **ask:** the best two cards are within the clarify margin of each other and their probabilities together reach
+  the abstain threshold. Veya offers both as choices. (Since 0.5: two actions that tie share the probability, so
+  with a threshold above one half the old order, abstain first, could never ask.)
+- **abstain:** the best probability is below the abstain threshold.
 - **act:** otherwise, with the best action.
 
 The model ranks actions and marks slot spans; it never selects a value from the user's data (see
