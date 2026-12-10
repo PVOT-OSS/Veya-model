@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Small talk Veya answers since 33275a5 (talk.compliment, talk.complaint, writer.answer) and the questions about Veya
+# public data now trains as talk.identity (phase 2.4). Evaluation only, like phone.toml, but not unseen: some are
+# phrases of Veya's lexicon or close to public training rows (`note`). `veya_model.evaluate` reports them as
+# `smalltalk_checks` in metrics.json.
+
+[[check]]
+text = "damn you are fast"
+action = "talk.compliment"
+note = "a phrase of en.lex since Veya 33275a5"
+
+[[check]]
+text = "you process so fast"
+action = "talk.compliment"
+note = "a phrase of en.lex since Veya 33275a5"
+
+[[check]]
+text = "how old are you"
+action = "talk.identity"
+note = "CLINC150 how_old_are_you, trained as none until phase 2.4; no en.lex phrase"
+
+[[check]]
+text = "are you a bot"
+action = "talk.identity"
+note = "a phrase of en.lex and CLINC150 are_you_a_bot"
+
+[[check]]
+text = "tell me a joke"
+action = "writer.answer"
+note = "a phrase of en.lex since Veya 33275a5 and CLINC150 tell_joke"
+
+[[check]]
+text = "you're useless"
+action = "talk.complaint"
+note = "an example of talk.complaint's card"

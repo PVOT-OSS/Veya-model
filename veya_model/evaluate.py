@@ -155,9 +155,10 @@ def auc(scores: Sequence[float], labels: Sequence[float]) -> float | None:
     return round(100 * (rank_sum - pos * (pos + 1) / 2) / (pos * neg), 2)
 
 
-def broad_accuracy(scorer: Scorer, data: Data) -> dict:
-    """Stage-1 task: public test requests against cards of their own data sets' intents (no `none`)."""
-    tainted = tainted_labels(data.splits, data.held_out)
+def broad_accuracy(scorer: Scorer, data: Data, without: Sequence[str] = ()) -> dict:
+    """Stage-1 task: public test requests against cards of their own data sets' intents (no `none`), [without]
+    some labels."""
+    tainted = tainted_labels(data.splits, data.held_out) | set(without)
     train = broad_pairs((r for r in data.splits["train"] if r["source"] != VEYA), excluded=tainted)
     sizes = Counter(p.action for p in train)
     cards = BroadCards(_Pair(p.text, p.action) for p in train if p.action != NONE and sizes[p.action] >= MIN_EXAMPLES)
@@ -172,6 +173,8 @@ def broad_accuracy(scorer: Scorer, data: Data) -> dict:
 
 
 PHONE_CHECKS = ROOT / "data/checks/phone.toml"
+# Other evaluation-only requests, reported the same way under their own key in metrics.json
+CHECKS = {"smalltalk_checks": ROOT / "data/checks/smalltalk.toml"}
 
 
 def phone_checks(scorer: Scorer, data: Data, a: torch.Tensor, temperature: float, threshold: float, margin: float,
@@ -420,6 +423,9 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
 
     if PHONE_CHECKS.exists():
         result["phone_checks"] = phone_checks(scorer, data, a, temperature, threshold, margin)
+    for key, path in CHECKS.items():
+        if path.exists():
+            result[key] = phone_checks(scorer, data, a, temperature, threshold, margin, path)
 
     result["hard_negatives"] = {}
     for split in ("test", "test_unseen"):
@@ -484,6 +490,11 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
         result["forgetting"]["after_stage1"] = broad_accuracy(Scorer(baseline, threads), data)
         result["forgetting"]["drop_points"] = round(
             result["forgetting"]["after_stage1"]["top1"] - result["forgetting"]["final"]["top1"], 2)
+        # Stage 1 never trains the validation-unseen labels; a run that trains them (--validation-unseen 0) would
+        # gain on them and hide what it forgets elsewhere, so the drop is also given without them.
+        final = broad_accuracy(scorer, data, VALIDATION_UNSEEN)["top1"]
+        before = broad_accuracy(Scorer(baseline, threads), data, VALIDATION_UNSEEN)["top1"]
+        result["forgetting"]["drop_points_without_validation_unseen"] = round(before - final, 2)
     return result
 
 
@@ -509,7 +520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     nc = result["noisy_commands"]
     print("noisy", nc["rows"], "top1", nc["top1"], "writer", nc["needs_writer_at_0.5"], "clean", nc["needs_writer_at_0.5_clean"],
           "writer+abstain", nc["writer_and_abstained"])
-    for c in result.get("phone_checks", []):
+    for c in result.get("phone_checks", []) + [c for key in CHECKS for c in result.get(key, [])]:
         print("phone", c["text"], "->", c["outcome"], c["action"], c["top3"], c["slots"], c["slots_right"])
     print("hard negatives", json.dumps({k: v["by_kind"] for k, v in result["hard_negatives"].items()}))
     reg = result["regression"]
