@@ -132,6 +132,7 @@ class Settings:
     card_drop: float = 0.0  # stage 3: share of seen cards no row of the batch targets, dropped from its candidates
     minimal_pairs: float = 0.0  # stage 3: share of Veya rows joined by a near-identical request of another action
     kd_weight: float = 0.5
+    kd_agree: int = 0  # 1: distil only requests whose own card the teacher ranks first, so its errors are not taught
     kd_temperature: float = 0.02
     embed_weight: float = 1.0
     writer_weight: float = 0.2
@@ -476,6 +477,10 @@ class Trainer:
             real = distil.nonzero().squeeze(1)
             if len(real) and self.s.kd_weight:
                 teacher_p = torch.softmax((tr[real] @ tc.T) / self.s.kd_temperature, 1)
+                if self.s.kd_agree:
+                    agree = teacher_p.argmax(1) == target[real, :n_cards].argmax(1)
+                    real, teacher_p = real[agree], teacher_p[agree]
+            if len(real) and self.s.kd_weight:
                 kd = F.kl_div(torch.log_softmax(logits[real, :n_cards], 1), teacher_p, reduction="batchmean")
                 parts["kd"] = kd.item()
                 total = total + self.s.kd_weight * kd
