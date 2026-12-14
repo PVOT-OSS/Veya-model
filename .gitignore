@@ -16,3 +16,6 @@ exports/
 *.litertlm
 *.safetensors
 *.bin
+
+# The model Veya ships, so a plain checkout (and F-Droid) builds the same app
+!models/**

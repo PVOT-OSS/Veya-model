@@ -1,0 +1,127 @@
+{
+  "version": "0.2.5",
+  "errors": {},
+  "sizes_bytes": {
+    "float": 20105704,
+    "int8": 5821696,
+    "request_onnx": 19761622,
+    "action_onnx": 19736467,
+    "request_onnx_int8": 5032437,
+    "action_onnx_int8": 5023706
+  },
+  "signatures": {
+    "request": {
+      "inputs": [
+        "attention_mask",
+        "input_ids"
+      ],
+      "outputs": [
+        "embedding",
+        "needs_writer",
+        "slot_logits"
+      ]
+    },
+    "action": {
+      "inputs": [
+        "attention_mask",
+        "input_ids"
+      ],
+      "outputs": [
+        "embedding"
+      ]
+    }
+  },
+  "cosine_to_pytorch": {
+    "request_float": {
+      "min": 1.0,
+      "mean": 1.0,
+      "needs_writer_max_abs_diff": 0.0
+    },
+    "action_float": {
+      "min": 1.0,
+      "mean": 1.0
+    },
+    "request_int8": {
+      "min": 0.9999,
+      "mean": 0.99996,
+      "needs_writer_max_abs_diff": 0.02037
+    },
+    "action_int8": {
+      "min": 0.99995,
+      "mean": 0.99996
+    },
+    "request_onnx": {
+      "min": 1.0,
+      "mean": 1.0,
+      "needs_writer_max_abs_diff": 0.0
+    },
+    "action_onnx": {
+      "min": 1.0,
+      "mean": 1.0
+    },
+    "request_onnx_int8": {
+      "min": 0.99978,
+      "mean": 0.99991,
+      "needs_writer_max_abs_diff": 0.03621
+    },
+    "action_onnx_int8": {
+      "min": 0.9999,
+      "mean": 0.99993
+    }
+  },
+  "test_top1": {
+    "rows": 7322,
+    "pytorch": 93.21,
+    "tflite_float": 93.21,
+    "tflite_int8": 93.17,
+    "onnx_float": 93.21,
+    "onnx_int8": 93.24
+  },
+  "latency_this_cpu_1_thread": {
+    "request_float": {
+      "p50_ms": 3.632,
+      "p99_ms": 5.646,
+      "runs": 2000
+    },
+    "action_float": {
+      "p50_ms": 10.134,
+      "p99_ms": 11.393,
+      "runs": 300
+    },
+    "request_int8": {
+      "p50_ms": 1.331,
+      "p99_ms": 2.313,
+      "runs": 2000
+    },
+    "action_int8": {
+      "p50_ms": 2.916,
+      "p99_ms": 3.951,
+      "runs": 300
+    },
+    "request_onnx": {
+      "p50_ms": 4.142,
+      "p99_ms": 6.913,
+      "runs": 2000
+    },
+    "action_onnx": {
+      "p50_ms": 8.662,
+      "p99_ms": 12.446,
+      "runs": 300
+    },
+    "request_onnx_int8": {
+      "p50_ms": 1.801,
+      "p99_ms": 3.61,
+      "runs": 2000
+    },
+    "action_onnx_int8": {
+      "p50_ms": 3.814,
+      "p99_ms": 6.562,
+      "runs": 300
+    }
+  },
+  "machine": {
+    "cpu": "AMD Ryzen AI 9 HX PRO 370 w/ Radeon 890M",
+    "python": "3.12.3"
+  },
+  "release_bytes": 6337627
+}
