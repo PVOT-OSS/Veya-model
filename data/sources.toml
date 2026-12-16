@@ -141,3 +141,12 @@ licence = "CC-BY-NC-SA-4.0"
 url = "https://arxiv.org/abs/2611.41383"
 use = "excluded"
 notes = "Technical report only; nothing released; trajectories from unnamed models. Its evaluation ideas are followed (docs/roadmap.md), never its data."
+
+[ljspeech]
+licence = "LicenseRef-PublicDomain"
+url = "https://keithito.com/LJ-Speech-Dataset/"
+use = "train"
+notes = "13,100 clips of one speaker reading public-domain books, 24 hours. Builds and proves Veya's voice (docs/voice.md)."
+revision = "1.1"
+download = "https://data.keithito.com/data/speech/LJSpeech-1.1.tar.bz2"
+archive_sha256 = "be1a30453f28eb8dd26af4101ae40cbf2c50413b1bb21936cbcdc6fae3de8aa5"
