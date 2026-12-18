@@ -125,13 +125,23 @@ class SlotValues:
             "app": ("contacts", "calendar", "apps", "settings", "spotify", "keep"),
         },
     }
-    # Values that only make sense together (Veya checks that the units convert).
+    # Values that only make sense together (Veya checks that the units convert). A unit is on both sides somewhere,
+    # so a slot is learned from its place in the request, not from the unit; never km to miles, which is a phone
+    # check (data/checks/phone.toml).
     JOINT: Mapping[str, Sequence[Mapping[str, str]]] = {
         "math.convert": (
             {"source": "5 miles", "target": "km"},
             {"source": "212 f", "target": "celsius"},
             {"source": "100 km/h", "target": "mph"},
             {"source": "a liter", "target": "cups"},
+            {"source": "8 km", "target": "feet"},
+            {"source": "60 mph", "target": "km/h"},
+            {"source": "30 celsius", "target": "fahrenheit"},
+            {"source": "3 cups", "target": "liters"},
+            {"source": "70 kg", "target": "pounds"},
+            {"source": "6 feet", "target": "meters"},
+            {"source": "2 gallons", "target": "liters"},
+            {"source": "12 inches", "target": "cm"},
         ),
     }
     # Runtime lists a connected app would declare.
