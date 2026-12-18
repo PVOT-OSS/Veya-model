@@ -137,6 +137,7 @@ class Settings:
     embed_weight: float = 1.0
     writer_weight: float = 0.2
     threads: int = 8  # faster than 12 or 24 for a model this small (measured on 24 cores)
+    device: str = "cpu"  # "cuda" trains on the GPU; results then differ from a CPU run by floating-point noise
 
 
 class Sampler:
@@ -202,14 +203,15 @@ def teacher_embeddings(name: str, texts: Sequence[str], kind: str, threads: int)
     TEACHER_CACHE.mkdir(parents=True, exist_ok=True)
     path = TEACHER_CACHE / f"{_fingerprint(texts, kind, name)}.npy"
     if path.exists():
-        return torch.from_numpy(np.load(path))
+        return torch.from_numpy(np.load(path)).to(torch.get_default_device())
     from veya_model.teacher import Teacher
 
     start = time.time()
-    emb = Teacher(name, threads=threads).embed(list(texts), kind).astype("float32")
+    with torch.device("cpu"):  # a torch teacher reads numpy arrays, whatever the student trains on
+        emb = Teacher(name, threads=threads).embed(list(texts), kind).astype("float32")
     np.save(path, emb)
     print(f"[teacher] {len(texts)} {kind} texts in {time.time() - start:.0f}s", file=sys.stderr, flush=True)
-    return torch.from_numpy(emb)
+    return torch.from_numpy(emb).to(torch.get_default_device())
 
 
 def minimal_pairs(actions: dict[str, str], most: int = 2) -> dict[str, list[str]]:
@@ -257,6 +259,7 @@ class Trainer:
         self.rng = random.Random(s.seed)
         torch.manual_seed(s.seed)
         torch.set_num_threads(s.threads)
+        torch.set_default_device(s.device)
 
         held = data.held_out
         self.seen = [c for c in data.cards if not c["held_out"]]
@@ -355,6 +358,7 @@ class Trainer:
             config = Config(vocab=self.tok.get_vocab_size(), dim=s.dim, layers=s.layers, heads=s.heads, ff=s.ff,
                             tags=len(self.tags), teacher=width, scope=s.scope)
             self.model = DualEncoder(config)
+        self.model.to(s.device)  # a model read from --init is on the CPU
         self.words: list[str] = []
         if self.teacher is not None and s.rkd_weight and s.rkd_words:
             if s.rkd_sets:
