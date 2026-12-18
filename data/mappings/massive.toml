@@ -69,3 +69,8 @@ transport_taxi = "none"
 transport_ticket = "none"
 transport_traffic = "none"
 weather_query = "none"
+
+# transport_query holds train times and travel questions, which Veya can't answer, and requests for directions to a
+# place, which are Veya's command.map ("get me directions to meijer", "fastest route to turiellos").
+[split.transport_query]
+"command.map" = '\bdirections? (to|towards|for)\b|\bdirections from\b.*\bto\b|\bdirect me (to|towards)\b|\broute (from here )?(to|for)\b(?! my phone)|\broute from\b.*\bto\b|\b(quickest|fastest|shortest) way to\b|\bhow (do i|to|can i) get from\b.*\bto\b|^(get|take) me to\b'
