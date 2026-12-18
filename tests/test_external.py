@@ -193,8 +193,14 @@ class MappingTest(unittest.TestCase):
             rows, _ = apply("s", iter(examples), table, self.matcher)
             self.assertEqual(["talk.greeting", "talk.wellbeing", "talk.greeting"], [r.action for r in rows])
             Path(tmp, "t.toml").write_text('[labels]\nhi = "none"\n[split.hi]\n"talk.wellbeing" = "how"\n')
-            with self.assertRaises(ValueError):
-                mapping("t", self.matcher.intents, Path(tmp))
+            out_of_scope = [Example("price of a train ticket", "hi", TRAIN), examples[1]]
+            rows, _ = apply("t", iter(out_of_scope), mapping("t", self.matcher.intents, Path(tmp)), self.matcher)
+            self.assertEqual(["none", "talk.wellbeing"], [r.action for r in rows])
+            for bad in ('hi = ["talk.greeting", "talk.wellbeing"]\n[split.hi]\n"talk.wellbeing" = "how"\n',
+                        'hi = "talk.greeting"\n[split.hi]\n"none" = "how"\n'):
+                Path(tmp, "u.toml").write_text("[labels]\n" + bad)
+                with self.assertRaises(ValueError):
+                    mapping("u", self.matcher.intents, Path(tmp))
 
     def test_a_drop_rule_drops_the_rows_its_regex_finds(self):
         with tempfile.TemporaryDirectory() as tmp:
