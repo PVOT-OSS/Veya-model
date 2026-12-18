@@ -71,7 +71,13 @@ class SlotValues:
         "command.timer": {"subject": ("10 minutes", "an hour and a half", "five minutes", "30 seconds")},
         "command.alarm": {"subject": ("7am", "6:30", "6:30 am", "8 pm")},
         "command.alarms": {"subject": ("for tomorrow", "for today")},
-        "command.map": {"subject": ("the station", "the eiffel tower", "coffee", "the nearest pharmacy")},
+        # Never "the airport": "navigate to the airport" is a phone check (data/checks/phone.toml), never trained on.
+        "command.map": {
+            "subject": (
+                "the station", "the eiffel tower", "coffee", "the nearest pharmacy", "the hospital", "my office",
+                "the nearest gas station", "the mall", "the public library", "city hall", "the beach", "the bus stop",
+            )
+        },
         "command.web": {"subject": ("kotlin flows", "pasta recipes", "train times")},
         "command.play": {"subject": ("some jazz", "lo-fi beats", "rain sounds")},
         "command.link": {"subject": ("example.org", "example.org/docs", "https://example.com")},
