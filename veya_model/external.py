@@ -14,7 +14,9 @@ Each source's labels map to Veya's actions in `data/mappings/<source>.toml` (rev
 - a label missing from the file counts as `"none"` and is reported as `<label> (unmapped, …)`.
 - `[split.<label>]`: `"<action>" = '<regex>'` sends the label's rows whose normalised text the regex finds to
   that action instead (first match in file order), for labels that hold two of Veya's actions, such as
-  CLINC150's `greeting` ("hello there", "how are you doing"). The label's own entry is the rest's action.
+  CLINC150's `greeting` ("hello there", "how are you doing"), or that hold one inside out-of-scope requests, such
+  as MASSIVE's `transport_query` (directions among train times). The label's own entry, an action or `"none"`, is
+  the rest's.
 - `[drop]`: `<label> = '<regex>'` drops the label's rows the regex finds before anything else, for rows that
   cannot be the label's action, such as CLINC150 `change_user_name` rows that name no name to save.
 
@@ -272,8 +274,9 @@ def mapping(name: str, actions: Sequence[str], root: Path = MAPPINGS) -> dict[st
     for label, rules in splits.items():
         rest = out.get(label)
         unknown = [a for a in rules if a not in known or a == NONE]
-        if not isinstance(rest, str) or rest == NONE or unknown:
-            raise ValueError(f"{name}.toml: split.{label} needs the label mapped to one action, and actions: {unknown}")
+        if not isinstance(rest, str) or unknown:
+            raise ValueError(f"{name}.toml: split.{label} needs the label mapped to one action or none, and actions: "
+                             f"{unknown}")
         out[label] = Split(rest, tuple((re.compile(regex), action) for action, regex in rules.items()))
     for label, regex in document.get("drop", {}).items():
         if label not in out or out[label] == NONE:
