@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEARCH_CHECKS = ROOT / "data/checks/search.toml"
 TOP = 3
+PRECISION = 0.8  # of the pairs at or above the fitted threshold, at least this share are wanted
 
 
 @dataclass(frozen=True)
@@ -50,14 +51,34 @@ def score(similarity: Sequence[Sequence[float]], checks: Checks) -> dict:
         found.append(rank)
         rows.append({"query": text, "rank": rank, "first": keys[order[0]]})
     n = len(found)
+    threshold, recall = fit(similarity, checks)
     return {
         "queries": n,
         "items": len(keys),
         "top1": round(100.0 * sum(r == 1 for r in found) / n, 2),
         f"top{TOP}": round(100.0 * sum(r <= TOP for r in found) / n, 2),
         "mrr": round(sum(1.0 / r for r in found) / n, 4),
+        "threshold": threshold,
+        "recall_at_threshold": recall,
         "misses": [r for r in rows if r["rank"] > 1],
     }
+
+
+def fit(similarity: Sequence[Sequence[float]], checks: Checks,
+        precision: float = PRECISION) -> tuple[float | None, float]:
+    """The lowest score at which, of all (query, item) pairs scoring at least that much, a [precision] share are
+    wanted, and the share of wanted pairs it keeps: the cut a phone uses to show an item as meaning the search.
+    None when no score reaches [precision]."""
+    keys = list(checks.items)
+    pairs = sorted(((sims[i], keys[i] in wanted) for (_, wanted), sims in zip(checks.queries, similarity)
+                    for i in range(len(keys))), reverse=True)
+    total = sum(good for _, good in pairs)
+    best, kept, good = None, 0.0, 0
+    for n, (score, right) in enumerate(pairs, 1):
+        good += right
+        if good / n >= precision and right:
+            best, kept = score, good / total
+    return (None if best is None else round(best, 4)), round(kept, 4)
 
 
 def model(scorer, checks: Checks) -> dict:

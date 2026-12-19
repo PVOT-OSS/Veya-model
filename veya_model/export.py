@@ -153,7 +153,7 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
+def export(run: Path, out: Path, data: Data, version: str, rows: int, search: bool = False) -> dict:
     torch.set_num_threads(8)
     model, tok, tags = encoder.load(run)
     out.mkdir(parents=True, exist_ok=True)
@@ -286,6 +286,13 @@ def export(run: Path, out: Path, data: Data, version: str, rows: int) -> dict:
         "needs_writer_threshold": 0.5,
         "prototype": True,
     }
+    # Only a release that passed its search bar says how close an item must be to mean a search; without it the
+    # app searches by words alone.
+    threshold = metrics.get("search", {}).get("threshold")
+    if search:
+        if threshold is None:
+            raise ValueError(f"{run}/metrics.json has no search threshold")
+        labels["search_threshold"] = threshold
     (out / "labels.json").write_text(json.dumps(labels, indent=2) + "\n", encoding="utf-8")
     shipped = [files["int8"], out / "tokenizer.json", out / "actions.json", out / "labels.json"]
     (out / "SHA256SUMS").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in shipped if p.exists()))
@@ -317,8 +324,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--data", type=Path, default=GENERATED)
     parser.add_argument("--version", default="0.2.0-proto")
     parser.add_argument("--rows", type=int, default=0, help="test rows for the top-1 check (0: all)")
+    parser.add_argument("--search", action="store_true", help="ship the fitted search threshold (labels.json)")
     args = parser.parse_args(argv)
-    report = export(args.run, args.out, Data.load(args.data), args.version, args.rows)
+    report = export(args.run, args.out, Data.load(args.data), args.version, args.rows, args.search)
     print(json.dumps({k: v for k, v in report.items() if k != "cosine_to_pytorch"}, indent=2))
     return 0 if not report["errors"] else 1
 

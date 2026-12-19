@@ -52,7 +52,7 @@ examples: <request> | <request> | …
 | `veya-encoders-<version>.tflite` | Both encoders in one LiteRT file, int8 weights, sharing the backbone: signature `request` (request encoder, slot tagger, needs_writer) and signature `action` (action encoder) |
 | `tokenizer.json` | Tokenizer, versioned with the model (lower-case WordPiece, Hugging Face `tokenizers` format) |
 | `actions.json` | Veya's built-in action cards (`action`, `says`, `slots`, `examples`, `text`) and their embeddings from the `action` signature |
-| `labels.json` | Contract version, model version, lexicon commit, actions in `actions.json` order, slots, BIO tags, signatures, calibration (`temperature`, `none_score`, `abstain_threshold`, `clarify_margin`; optional `correction_recall`), `needs_writer_threshold` |
+| `labels.json` | Contract version, model version, lexicon commit, actions in `actions.json` order, slots, BIO tags, signatures, calibration (`temperature`, `none_score`, `abstain_threshold`, `clarify_margin`; optional `correction_recall`), `needs_writer_threshold`, optional `search_threshold` |
 | `card.md` | Model card and data card |
 | `SHA256SUMS` | Checksums; the app pins each file by SHA-256 |
 
@@ -116,6 +116,11 @@ Veya, never sent anywhere.
 count as the same one for a stored correction: the lowest at which at most 1 in 10,000 validation pairs of
 requests for different actions (or an action and nothing) is that close. A reader that does not know it keeps
 its own value; unknown fields are ignored, so it needs no new contract version.
+
+`search_threshold` (optional, since model 0.2.7) is the cosine at or above which an item (a message, a note, an
+event, read by the `action` signature) means what a search (read by the `request` signature) asks for: the lowest
+score at which at least 80 % of the scored pairs of `data/checks/search.toml` are wanted. Only a release trained
+for search by meaning and past its bar has it; without it Veya searches by words alone.
 
 ## Versioning
 
