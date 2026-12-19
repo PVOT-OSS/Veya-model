@@ -6,15 +6,18 @@ import io
 import json
 import random
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 from veya_model.cards import APP_ACTIONS
-from veya_model.expand import NOT_GENERATED, Expander, SlotValues, expander, main
+from veya_model.expand import NOT_GENERATED, ROOT, Expander, SlotValues, conversions, expander, main
 from veya_model.lexicon import parse
 from veya_model.matcher import SHARED_PHRASES, Matcher
 
 PER_PHRASE = 5
+PHONE_CHECKS = ROOT / "data/checks/phone.toml"
+SLOT_CHECKS = ROOT / "data/checks/slots.toml"
 
 
 class ExpandTest(unittest.TestCase):
@@ -89,6 +92,34 @@ class ExpandTest(unittest.TestCase):
         m = Matcher(parse("[intent dial]\n0.9 dial {number=\\d{3} \\d{4}}"), fillers=False)
         for sentence in Expander(m, seed=2).intent("dial", 5):
             self.assertRegex(sentence.text, r"^dial \d{3} \d{4}$")
+
+    def test_every_unit_converts_from_and_to_others_of_its_kind(self):
+        values = self.gen.matcher.lexicon.values
+        pairs = conversions()
+        sources = {p["source"].split(" ", 1)[1] for p in pairs}
+        targets = {p["target"] for p in pairs}
+        for kind in ("unit.length", "unit.mass", "unit.volume", "unit.temperature.zero"):
+            self.assertLessEqual(set(values[kind]), sources & targets, kind)
+            for p in pairs:
+                source = p["source"].split(" ", 1)[1]
+                if source in values[kind]:
+                    self.assertIn(p["target"], values[kind], p)
+                    self.assertNotEqual(values[kind][source], values[kind][p["target"]], p)
+
+    def test_never_kilometres_to_miles(self):
+        length = self.gen.matcher.lexicon.values["unit.length"]
+        for p in conversions():
+            source = p["source"].split(" ", 1)[1]
+            self.assertFalse(length.get(source) == 1000 and length.get(p["target"]) == 1609.344, p)
+        self.assertIn("convert 5 km to miles", PHONE_CHECKS.read_text(encoding="utf-8"))
+
+    def test_no_map_value_shares_a_word_with_a_checked_place(self):
+        checks = tomllib.loads(SLOT_CHECKS.read_text(encoding="utf-8"))["check"]
+        places = [c["slots"]["subject"] for c in checks if c["action"] == "command.map"]
+        self.assertTrue(places)
+        held = {word for place in places for word in place.split()} - {"the", "city"}
+        for value in SlotValues().bundle("command.map", random.Random(0))["subject"]:
+            self.assertFalse(held & set(value.split()), value)
 
 
 class CommandLineTest(unittest.TestCase):

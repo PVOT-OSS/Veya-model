@@ -17,6 +17,8 @@ counted by reason, so the data can never claim what Veya would not do.
 from __future__ import annotations
 
 import argparse
+import functools
+import itertools
 import json
 import random
 import sys
@@ -51,6 +53,52 @@ _NAMES = ("sam", "sam lee", "mom", "alex roy", "priya", "dad")
 _ADDRESSES = ("sam@example.com", "pat@example.org", "alex.roy@mail.example.net")
 _TOPICS = ("the meeting tomorrow", "lunch", "the report", "friday's trip", "the budget")
 _BODIES = ("i'll be late", "see you at noon", "the slides are ready", "running ten minutes behind", "call me back")
+
+# Places for the map. The tagger reads a place it never saw whole only if "the" has been followed by many kinds of
+# place, not a dozen. Never the airport, a museum, zoo, stadium, aquarium, city centre or central park: those are
+# evaluation-only checks (data/checks/phone.toml, data/checks/slots.toml).
+_PLACE_KINDS = (
+    "station", "train station", "bus station", "subway station", "ferry terminal", "hospital", "clinic", "pharmacy",
+    "dentist", "gas station", "charging station", "parking lot", "mall", "supermarket", "grocery store", "market",
+    "bakery", "cafe", "coffee shop", "restaurant", "pizza place", "hotel", "motel", "gym", "swimming pool", "cinema",
+    "movie theater", "theater", "concert hall", "school", "university", "post office", "bank", "atm", "police station",
+    "fire station", "town hall", "courthouse", "embassy", "church", "mosque", "temple", "synagogue", "beach", "lake",
+    "harbor", "pier", "bridge", "castle", "campsite", "playground", "bookstore", "hardware store", "pet store",
+    "car wash", "office", "warehouse",
+)
+_PLACE_DETERMINERS = ("the ", "the nearest ", "the closest ", "a ", "")
+_PLACE_NAMES = (
+    "times square", "golden gate bridge", "union station", "big ben", "niagara falls", "the louvre",
+    "the colosseum", "piccadilly circus", "taj mahal", "marina bay", "mount fuji", "the white house",
+    "home", "work",
+)
+_PLACES = tuple(d + kind for d in _PLACE_DETERMINERS for kind in _PLACE_KINDS) + _PLACE_NAMES
+
+# Units of one kind convert into each other (Veya checks that they do), with an amount on the source side.
+_UNIT_KINDS = (
+    "unit.length", "unit.mass", "unit.volume", "unit.area", "unit.speed", "unit.data", "unit.time",
+    "unit.temperature.zero",
+)
+_AMOUNTS = ("2", "3", "5", "8", "10", "12", "20", "25", "40", "50", "100", "250", "0.5", "1.5", "2.5")
+_KILOMETRE = 1000.0
+_MILE = 1609.344
+
+
+@functools.cache
+def conversions(root: Path = ROOT) -> tuple[Mapping[str, str], ...]:
+    """Every conversion between two different units of one kind in the lexicon, each with an amount: every unit is on
+    both sides, so the tagger learns a slot from its place in the request, not from the unit. Never kilometres to
+    miles: "convert 5 km to miles" is a phone check (data/checks/phone.toml)."""
+    values = load(root / "data/lexicon/en.lex").values
+    rng = random.Random("conversions")
+    out = []
+    for kind in _UNIT_KINDS:
+        sizes = values[kind]
+        for source, target in itertools.permutations(sorted(sizes), 2):
+            if sizes[source] == sizes[target] or (sizes[source], sizes[target]) == (_KILOMETRE, _MILE):
+                continue
+            out.append({"source": f"{rng.choice(_AMOUNTS)} {source}", "target": target})
+    return tuple(out)
 
 
 class SlotValues:
@@ -150,10 +198,17 @@ class SlotValues:
         "flags": ("unread", "new"),
     }
 
+    # Generated values beside the tables, for sentences only: hard negatives and asking swap in values from the
+    # tables, which hundreds of places and conversions would crowd out.
+    MORE: Mapping[str, Mapping[str, Sequence[str]]] = {"command.map": {"subject": _PLACES}}
+
     def bundle(self, intent: str, rng: random.Random) -> dict[str, Sequence[str]]:
         values = {**self.DEFAULT, **self.BY_INTENT.get(intent, {})}
+        for name, more in self.MORE.get(intent, {}).items():
+            values[name] = (*values.get(name, ()), *more)
         if intent in self.JOINT:
-            values.update({k: (v,) for k, v in rng.choice(self.JOINT[intent]).items()})
+            joint = (*self.JOINT[intent], *(conversions() if intent == "math.convert" else ()))
+            values.update({k: (v,) for k, v in rng.choice(joint).items()})
         return values
 
     def lists(self) -> dict[str, list[str]]:
