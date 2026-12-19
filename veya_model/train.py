@@ -131,6 +131,9 @@ class Settings:
     view_cards: int = 8  # ... for this many of a step's cards
     card_drop: float = 0.0  # stage 3: share of seen cards no row of the batch targets, dropped from its candidates
     minimal_pairs: float = 0.0  # stage 3: share of Veya rows joined by a near-identical request of another action
+    search_pairs: int = 0  # passages, each with one of its queries, beside every step's batch (retrieval.py)
+    search_weight: float = 0.0  # ... their query-passage scores follow the teacher's (search by meaning)
+    search_cap: int = 100000  # ... drawn from at most this many passages
     kd_weight: float = 0.5
     kd_agree: int = 0  # 1: distil only requests whose own card the teacher ranks first, so its errors are not taught
     kd_temperature: float = 0.02
@@ -371,6 +374,15 @@ class Trainer:
                 self.words = sorted(w for w in self.tok.get_vocab() if len(w) >= 3 and w.isalpha())
             self.teacher["word"] = {w: i for i, w in enumerate(self.words)}
             self.teacher["W"] = teacher_embeddings(s.teacher, self.words, "request", max(8, s.threads))
+        self.search = None
+        if self.teacher is not None and s.search_pairs:
+            from veya_model import phrases, retrieval, search
+
+            checks = search.load()
+            exclude = phrases.evaluated(self._evaluated_splits(data)) | retrieval.checked(
+                [*checks.items.values(), *(text for text, _ in checks.queries)])
+            self.search = retrieval.build(exclude, s.teacher, s.search_cap, s.seed,
+                                          lambda texts, kind: teacher_embeddings(s.teacher, texts, kind, max(8, s.threads)))
         self.log: dict = {"settings": asdict(self.s), "init": str(init) if init else None, "stages": {}}
 
     def _evaluated_splits(self, data: Data):
@@ -471,6 +483,10 @@ class Trainer:
                 rkd = relational(student, teacher, self.s.rkd_temperature, self.s.kd_temperature)
                 parts["rkd"] = rkd.item()
                 total = total + self.s.rkd_weight * rkd
+            if self.search is not None and self.s.search_weight:
+                found = self._search()
+                parts["search"] = found.item()
+                total = total + self.s.search_weight * found
             distil = target[:, n_cards] < 0.5
             if not self.s.ambiguous_kd:
                 distil &= target.max(1).values > 0.999
@@ -487,6 +503,18 @@ class Trainer:
         return total, parts
 
     _scope_supervised = False
+
+    def _search(self) -> torch.Tensor:
+        from veya_model import retrieval
+
+        pairs = self.search
+        qi, pi = pairs.draw(self.s.search_pairs, self.rng)
+        qids, qmask, _ = encoder.encode(self.tok, [pairs.queries[i] for i in qi], REQUEST_LENGTH)
+        pids, pmask, _ = encoder.encode(self.tok, [pairs.passages[i] for i in pi], CARD_LENGTH)
+        a = self.model.action(pids, pmask)
+        items = F.normalize(a[:, :-1], dim=-1) if self.model.config.scope else a
+        return retrieval.loss(self.model.request_parts(qids, qmask)["semantic"], items, pairs.Q[qi], pairs.P[pi],
+                              self.s.rkd_temperature, self.s.kd_temperature)
 
     def _card_view(self, card_texts: Sequence[str], a: torch.Tensor) -> torch.Tensor:
         """1 - cosine between a card's semantic embedding and the mean of the student's own request embeddings
@@ -671,6 +699,8 @@ class Trainer:
                 "noisy_rows": len(self.noisy),
                 "minimal_pair_templates": len(self.minimal),
                 "phrases": len(self.words) if self.s.rkd_sets else 0,
+                "search_queries": len(self.search.queries) if self.search else 0,
+                "search_passages": len(self.search.passages) if self.search else 0,
                 "writer_labels": dict(Counter(str(r.get("writer")) for r in self.veya_rows)),
                 "tags": len(self.tags),
                 "rkd_words": len(self.words),

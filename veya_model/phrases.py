@@ -64,7 +64,7 @@ def _checked(source: str, name: str) -> Path:
     return path
 
 
-def wordnet() -> Iterator[str]:
+def wordnet(lemmas: bool = True, examples: bool = True) -> Iterator[str]:
     """Lemmas (underscores as spaces) and usage examples of Open English WordNet."""
     path = _checked("open-english-wordnet", "english-wordnet-2025.xml.gz")
     lemma = re.compile(r'<Lemma writtenForm="([^"]+)"')
@@ -73,9 +73,9 @@ def wordnet() -> Iterator[str]:
 
     with gzip.open(path, "rt", encoding="utf-8") as f:
         for line in f:
-            for m in lemma.finditer(line):
+            for m in lemma.finditer(line) if lemmas else ():
                 yield html.unescape(m.group(1)).replace("_", " ")
-            for m in example.finditer(line):
+            for m in example.finditer(line) if examples else ():
                 yield html.unescape(m.group(1)).strip('"')
 
 
