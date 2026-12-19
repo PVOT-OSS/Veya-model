@@ -199,7 +199,7 @@ def broad_accuracy(scorer: Scorer, data: Data, without: Sequence[str] = ()) -> d
 
 PHONE_CHECKS = ROOT / "data/checks/phone.toml"
 # Other evaluation-only requests, reported the same way under their own key in metrics.json
-CHECKS = {"smalltalk_checks": ROOT / "data/checks/smalltalk.toml"}
+CHECKS = {"smalltalk_checks": ROOT / "data/checks/smalltalk.toml", "slot_checks": ROOT / "data/checks/slots.toml"}
 
 
 def phone_checks(scorer: Scorer, data: Data, a: torch.Tensor, temperature: float, threshold: float, margin: float,

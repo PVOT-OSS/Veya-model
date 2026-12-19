@@ -1,0 +1,67 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Places and conversions the slot tagger must read whole although no training sentence has them: the 0.2.6
+# candidates read "the" for "the zoo", and "5" and "km" for "convert 5 km to miles". Evaluation only: the expander
+# never generates these places or kilometres to miles (`veya_model.expand`). `veya_model.evaluate` reports them as
+# `slot_checks` in metrics.json.
+
+[[check]]
+text = "take me to the airport"
+action = "command.map"
+slots = { subject = "the airport" }
+
+[[check]]
+text = "find a route to the airport"
+action = "command.map"
+slots = { subject = "the airport" }
+
+[[check]]
+text = "navigate to the museum"
+action = "command.map"
+slots = { subject = "the museum" }
+
+[[check]]
+text = "show me the way to the museum"
+action = "command.map"
+slots = { subject = "the museum" }
+
+[[check]]
+text = "how do i get to the zoo"
+action = "command.map"
+slots = { subject = "the zoo" }
+
+[[check]]
+text = "get me to the stadium"
+action = "command.map"
+slots = { subject = "the stadium" }
+
+[[check]]
+text = "directions to the aquarium"
+action = "command.map"
+slots = { subject = "the aquarium" }
+
+[[check]]
+text = "directions to the city center"
+action = "command.map"
+slots = { subject = "the city center" }
+
+[[check]]
+text = "navigate to central park"
+action = "command.map"
+slots = { subject = "central park" }
+
+[[check]]
+text = "how many miles are in 10 km"
+action = "math.convert"
+slots = { source = "10 km", target = "miles" }
+
+[[check]]
+text = "what is 3 kilometers in miles"
+action = "math.convert"
+slots = { source = "3 kilometers", target = "miles" }
+
+[[check]]
+text = "convert 42 kilometres to miles"
+action = "math.convert"
+slots = { source = "42 kilometres", target = "miles" }
