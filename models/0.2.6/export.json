@@ -1,0 +1,127 @@
+{
+  "version": "0.2.6",
+  "errors": {},
+  "sizes_bytes": {
+    "float": 20105704,
+    "int8": 5821696,
+    "request_onnx": 19761622,
+    "action_onnx": 19736467,
+    "request_onnx_int8": 5032438,
+    "action_onnx_int8": 5023707
+  },
+  "signatures": {
+    "request": {
+      "inputs": [
+        "attention_mask",
+        "input_ids"
+      ],
+      "outputs": [
+        "embedding",
+        "needs_writer",
+        "slot_logits"
+      ]
+    },
+    "action": {
+      "inputs": [
+        "attention_mask",
+        "input_ids"
+      ],
+      "outputs": [
+        "embedding"
+      ]
+    }
+  },
+  "cosine_to_pytorch": {
+    "request_float": {
+      "min": 1.0,
+      "mean": 1.0,
+      "needs_writer_max_abs_diff": 0.0
+    },
+    "action_float": {
+      "min": 1.0,
+      "mean": 1.0
+    },
+    "request_int8": {
+      "min": 0.99992,
+      "mean": 0.99996,
+      "needs_writer_max_abs_diff": 0.01362
+    },
+    "action_int8": {
+      "min": 0.99995,
+      "mean": 0.99997
+    },
+    "request_onnx": {
+      "min": 1.0,
+      "mean": 1.0,
+      "needs_writer_max_abs_diff": 0.0
+    },
+    "action_onnx": {
+      "min": 1.0,
+      "mean": 1.0
+    },
+    "request_onnx_int8": {
+      "min": 0.99976,
+      "mean": 0.9999,
+      "needs_writer_max_abs_diff": 0.04438
+    },
+    "action_onnx_int8": {
+      "min": 0.99984,
+      "mean": 0.99993
+    }
+  },
+  "test_top1": {
+    "rows": 7321,
+    "pytorch": 92.15,
+    "tflite_float": 92.15,
+    "tflite_int8": 92.12,
+    "onnx_float": 92.15,
+    "onnx_int8": 92.17
+  },
+  "latency_this_cpu_1_thread": {
+    "request_float": {
+      "p50_ms": 2.281,
+      "p99_ms": 2.589,
+      "runs": 2000
+    },
+    "action_float": {
+      "p50_ms": 4.736,
+      "p99_ms": 4.962,
+      "runs": 300
+    },
+    "request_int8": {
+      "p50_ms": 2.095,
+      "p99_ms": 2.256,
+      "runs": 2000
+    },
+    "action_int8": {
+      "p50_ms": 4.382,
+      "p99_ms": 4.509,
+      "runs": 300
+    },
+    "request_onnx": {
+      "p50_ms": 2.709,
+      "p99_ms": 3.125,
+      "runs": 2000
+    },
+    "action_onnx": {
+      "p50_ms": 5.496,
+      "p99_ms": 5.827,
+      "runs": 300
+    },
+    "request_onnx_int8": {
+      "p50_ms": 1.785,
+      "p99_ms": 1.985,
+      "runs": 2000
+    },
+    "action_onnx_int8": {
+      "p50_ms": 3.65,
+      "p99_ms": 3.855,
+      "runs": 300
+    }
+  },
+  "machine": {
+    "cpu": "AMD Ryzen 7 7435HS",
+    "python": "3.12.3"
+  },
+  "release_bytes": 6337408
+}
