@@ -38,7 +38,7 @@ from pathlib import Path
 
 import torch
 
-from veya_model import calibration, encoder
+from veya_model import calibration, encoder, search
 from veya_model.calibration import NONE
 from veya_model.cards import card, card_action
 from veya_model.encoder import CARD_LENGTH, REQUEST_LENGTH
@@ -467,6 +467,8 @@ def evaluate(run: Path, data: Data, threads: int = 8, threshold: float | None = 
     for key, path in CHECKS.items():
         if path.exists():
             result[key] = phone_checks(scorer, data, a, temperature, threshold, margin, path)
+    if search.SEARCH_CHECKS.exists():
+        result["search"] = search.model(scorer, search.load())
 
     result["hard_negatives"] = {}
     for split in ("test", "test_unseen"):
@@ -564,6 +566,8 @@ def main(argv: Sequence[str] | None = None) -> int:
           "writer+abstain", nc["writer_and_abstained"])
     for c in result.get("phone_checks", []) + [c for key in CHECKS for c in result.get(key, [])]:
         print("phone", c["text"], "->", c["outcome"], c["action"], c["top3"], c["slots"], c["slots_right"])
+    if "search" in result:
+        print("search", json.dumps({k: v for k, v in result["search"].items() if k != "misses"}))
     print("hard negatives", json.dumps({k: v["by_kind"] for k, v in result["hard_negatives"].items()}))
     reg = result["regression"]
     print("regression model", reg["model_top1"], len(reg["misses"]), "misses; system", reg["system_top1"])
