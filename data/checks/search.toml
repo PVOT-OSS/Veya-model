@@ -1,0 +1,249 @@
+# SPDX-FileCopyrightText: 2026 Saalim Quadri <danascape@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+#
+# Search by meaning: items as apps hand them to Veya (a message, a note, an event, an email) and requests to find
+# them, which mostly share no word with the item they mean. A request is embedded by the request encoder, an item by
+# the action encoder; `veya_model.evaluate` ranks every item for every query and reports `search` in metrics.json.
+# Written for this check; no training data has them.
+
+[items]
+luigi = "Sam: you have to try Luigi's, best pasta in town"
+dentist = "Dentist appointment moved to Thursday 4 pm"
+wifi = "Home wifi password is sunflower42"
+flight = "Your flight to Lisbon departs at 10:40 from terminal 2, seat 14C"
+milk = "Buy milk"
+eggs = "Eggs, a dozen"
+rent = "Rent due on the 1st, 1200 to the landlord"
+gym = "Leg day: squats, lunges, deadlifts"
+birthday = "Mum's birthday party on Saturday at 6"
+plumber = "Plumber Joe 555 0134, fixes leaks"
+pancakes = "Pancakes: flour, milk, eggs, a pinch of salt"
+invoice = "Invoice 2291 for the website redesign, 340 dollars, due next week"
+movie = "Watch the new space documentary this weekend"
+keys = "Spare keys are with the neighbour at number 12"
+vet = "Bella's vaccinations at the vet clinic, Monday 9:30"
+parking = "Parked on level 3, row F"
+car = "Car service booked: oil change and new tyres, Friday morning"
+book = "Priya lent me her copy of the novel, give it back by June"
+meeting = "Standup moved to 10, bring the quarterly numbers"
+hotel = "Booking confirmed: two nights at the seaside guesthouse, check-in from 3 pm"
+pharmacy = "Pick up the antibiotics from the chemist before 6"
+salary = "Your payslip for November is ready"
+train = "The 7:15 to Leeds is cancelled, next one at 7:45"
+school = "Parents' evening at Ava's school on Wednesday"
+haircut = "Haircut with Tom, Tuesday 5 pm"
+insurance = "Home insurance renewal: premium goes up to 28 a month"
+recipe = "Grandma's lentil soup: onions, carrots, red lentils, cumin"
+garden = "Water the tomatoes and the basil every evening"
+loan = "Lent Max 50, he'll pay me back on Friday"
+gift = "Ideas for Dad: a fountain pen, a whisky glass, hiking socks"
+wedding = "Wedding invitation: Ana and Leo, 14 June, the old mill"
+passport = "Passport expires in March, renew it before the trip"
+electric = "Electricity bill: 86.40 due on the 20th"
+concert = "Two tickets for the jazz night at the town hall, row C"
+password = "Bank app PIN changed today"
+doctor = "Blood test results are normal, see the GP again in six months"
+laptop = "Laptop warranty ends on 3 August, receipt in the drawer"
+yoga = "Yoga class moved to the small studio on Thursdays"
+mechanic = "Garage said the brakes need new pads soon"
+babysitter = "Mia can babysit on Friday from 7 to 11"
+
+[[query]]
+text = "restaurant recommendation"
+items = ["luigi"]
+
+[[query]]
+text = "italian food"
+items = ["luigi"]
+
+[[query]]
+text = "teeth"
+items = ["dentist"]
+
+[[query]]
+text = "internet password"
+items = ["wifi"]
+
+[[query]]
+text = "plane"
+items = ["flight"]
+
+[[query]]
+text = "when do i fly"
+items = ["flight"]
+
+[[query]]
+text = "groceries"
+items = ["milk", "eggs"]
+
+[[query]]
+text = "dairy"
+items = ["milk"]
+
+[[query]]
+text = "landlord payment"
+items = ["rent"]
+
+[[query]]
+text = "workout"
+items = ["gym"]
+
+[[query]]
+text = "exercise routine"
+items = ["gym", "yoga"]
+
+[[query]]
+text = "mom's party"
+items = ["birthday"]
+
+[[query]]
+text = "leaking pipe"
+items = ["plumber"]
+
+[[query]]
+text = "breakfast"
+items = ["pancakes"]
+
+[[query]]
+text = "bills to pay"
+items = ["invoice", "rent", "electric"]
+
+[[query]]
+text = "film"
+items = ["movie"]
+
+[[query]]
+text = "where are the spare keys"
+items = ["keys"]
+
+[[query]]
+text = "dog"
+items = ["vet"]
+
+[[query]]
+text = "pet jabs"
+items = ["vet"]
+
+[[query]]
+text = "where did i park"
+items = ["parking"]
+
+[[query]]
+text = "car maintenance"
+items = ["car", "mechanic"]
+
+[[query]]
+text = "borrowed book"
+items = ["book"]
+
+[[query]]
+text = "work meeting"
+items = ["meeting"]
+
+[[query]]
+text = "hotel reservation"
+items = ["hotel"]
+
+[[query]]
+text = "medicine"
+items = ["pharmacy"]
+
+[[query]]
+text = "pay slip"
+items = ["salary"]
+
+[[query]]
+text = "wages"
+items = ["salary"]
+
+[[query]]
+text = "railway"
+items = ["train"]
+
+[[query]]
+text = "kids teachers"
+items = ["school"]
+
+[[query]]
+text = "barber"
+items = ["haircut"]
+
+[[query]]
+text = "insurance"
+items = ["insurance"]
+
+[[query]]
+text = "soup"
+items = ["recipe"]
+
+[[query]]
+text = "plants"
+items = ["garden"]
+
+[[query]]
+text = "who owes me money"
+items = ["loan"]
+
+[[query]]
+text = "present for father"
+items = ["gift"]
+
+[[query]]
+text = "marriage"
+items = ["wedding"]
+
+[[query]]
+text = "travel documents"
+items = ["passport"]
+
+[[query]]
+text = "power bill"
+items = ["electric"]
+
+[[query]]
+text = "music show"
+items = ["concert"]
+
+[[query]]
+text = "bank code"
+items = ["password"]
+
+[[query]]
+text = "lab results"
+items = ["doctor"]
+
+[[query]]
+text = "computer guarantee"
+items = ["laptop"]
+
+[[query]]
+text = "stretching"
+items = ["yoga"]
+
+[[query]]
+text = "brake repair"
+items = ["mechanic"]
+
+[[query]]
+text = "childcare"
+items = ["babysitter"]
+
+[[query]]
+text = "the place sam liked"
+items = ["luigi"]
+
+[[query]]
+text = "when is my holiday stay"
+items = ["hotel"]
+
+[[query]]
+text = "trip abroad"
+items = ["flight", "passport"]
+
+[[query]]
+text = "appointments this week"
+items = ["dentist", "vet", "haircut", "car"]
+
+[[query]]
+text = "cooking"
+items = ["pancakes", "recipe"]
