@@ -39,6 +39,9 @@ ROOT = Path(__file__).resolve().parent.parent
 NOT_GENERATED = dict(HELPERS)
 # Handlers that answer only phrases capturing a slot; other phrases of their section can't be theirs.
 NEEDS_SLOT = {"compose.email.address": "to"}  # only a typed address in {to} makes an email the address one
+# Intents whose few phrases fill slots in thousands of ways: more sentences per phrase, so the tagger sees each slot
+# often enough to learn it from its place ("convert 5 km to miles" read no target with 40).
+MORE_SENTENCES = {"math.convert": 5}
 
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"
 _PREFERRED = _LETTERS + "0123456789 "
@@ -367,7 +370,11 @@ class Expander:
         for phrase in self.matcher.phrases[intent]:
             if intent in NEEDS_SLOT and NEEDS_SLOT[intent] not in phrase.slots:
                 continue
-            yield from self.phrase(phrase, per_phrase)
+            yield from self.phrase(phrase, self.count(intent, per_phrase))
+
+    @staticmethod
+    def count(intent: str, per_phrase: int) -> int:
+        return per_phrase * MORE_SENTENCES.get(intent, 1)
 
     def phrase(self, phrase: Phrase, count: int) -> Iterator[Sentence]:
         """Up to [count] distinct sentences from [phrase], trying at most three times as often."""

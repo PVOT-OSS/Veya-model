@@ -74,7 +74,7 @@ def veya_rows(gen: Expander, per_phrase: int) -> Iterator[Row]:
         for phrase in gen.matcher.phrases[intent]:
             if intent in NEEDS_SLOT and NEEDS_SLOT[intent] not in phrase.slots:
                 continue
-            for sentence in gen.phrase(phrase, per_phrase):
+            for sentence in gen.phrase(phrase, gen.count(intent, per_phrase)):
                 yield Row(
                     sentence.text,
                     sentence.intent,

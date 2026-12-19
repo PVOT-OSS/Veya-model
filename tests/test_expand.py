@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from veya_model.cards import APP_ACTIONS
-from veya_model.expand import NOT_GENERATED, ROOT, Expander, SlotValues, conversions, expander, main
+from veya_model.expand import MORE_SENTENCES, NOT_GENERATED, ROOT, Expander, SlotValues, conversions, expander, main
 from veya_model.lexicon import parse
 from veya_model.matcher import SHARED_PHRASES, Matcher
 
@@ -92,6 +92,12 @@ class ExpandTest(unittest.TestCase):
         m = Matcher(parse("[intent dial]\n0.9 dial {number=\\d{3} \\d{4}}"), fillers=False)
         for sentence in Expander(m, seed=2).intent("dial", 5):
             self.assertRegex(sentence.text, r"^dial \d{3} \d{4}$")
+
+    def test_conversions_get_more_sentences_than_one_phrase_allows(self):
+        phrases = len(self.gen.matcher.phrases["math.convert"])
+        made = sum(1 for s in self.sentences if s.intent == "math.convert")
+        self.assertGreater(made, PER_PHRASE * phrases)
+        self.assertLessEqual(made, PER_PHRASE * phrases * MORE_SENTENCES["math.convert"])
 
     def test_every_unit_converts_from_and_to_others_of_its_kind(self):
         values = self.gen.matcher.lexicon.values
