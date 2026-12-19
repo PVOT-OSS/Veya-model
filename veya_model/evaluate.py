@@ -8,7 +8,9 @@ Candidates are always every card in `cards.json`, held-out ones included, as on 
 appended to every row of scores: the model's `none_score`, refitted on validation for top-1
 (`calibration.fit_none_score`; the trained value and test top-1 at it are reported too). The temperature, abstain
 threshold and clarify margin are fitted on validation only (`calibration.py`, with the validation requests where Veya asks), then applied to
-the test splits. Reported:
+the test splits. `--threshold` keeps a release's abstain threshold instead (the margin is still fitted at it): where
+validation utility is flat the fitted threshold moves between seeds, and the app would act more or less often for no
+reason. Reported:
 
 - top-1 per split and source, over the cards and `none`; the three outcomes with their utility; ECE; selective
   accuracy; out-of-scope abstention (all `none` rows, and CLINC150's `oos` alone);
@@ -271,7 +273,7 @@ def _decisions(scores: torch.Tensor, temperature: float, actions, threshold, mar
     return probs, [calibration.decide(p, actions, threshold, margin) for p in probs]
 
 
-def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
+def evaluate(run: Path, data: Data, threads: int = 8, threshold: float | None = None) -> dict:
     scorer = Scorer(run, threads)
     actions = [*(c["action"] for c in data.cards), NONE]
     held = data.held_out
@@ -294,7 +296,8 @@ def evaluate(run: Path, data: Data, threads: int = 8) -> dict:
     all_scores = torch.cat([val_scores, score([r["text"] for r in val_amb])[0]]) if val_amb else val_scores
     val_probs = torch.softmax(all_scores / temperature, 1).tolist()
     val_gold = [r["action"] for r in val] + [tuple(r["actions"]) for r in val_amb]
-    threshold, margin, val_utility = calibration.choose(val_probs, val_gold, actions)
+    thresholds = calibration.THRESHOLDS if threshold is None else (threshold,)
+    threshold, margin, val_utility = calibration.choose(val_probs, val_gold, actions, thresholds)
 
     def recall_pairs(rows):
         unique = {r["text"]: r["action"] for r in rows}
@@ -541,8 +544,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("run", type=Path)
     parser.add_argument("--data", type=Path, default=GENERATED)
     parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument("--threshold", type=float, help="keep this abstain threshold instead of fitting one")
     args = parser.parse_args(argv)
-    result = evaluate(args.run, Data.load(args.data), args.threads)
+    result = evaluate(args.run, Data.load(args.data), args.threads, args.threshold)
     (args.run / "metrics.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result["calibration"]))
     for split, entry in result["splits"].items():

@@ -117,6 +117,16 @@ class DecideTest(unittest.TestCase):
         self.assertLessEqual(threshold, 0.95)
         self.assertTrue(math.isclose(utility, 1.0))
 
+    def test_choose_keeps_a_given_threshold_and_fits_the_margin_at_it(self):
+        probs = [[0.95, 0.03, 0.02]] * 50 + [[0.4, 0.35, 0.25]] * 50 + [[0.5, 0.46, 0.04]] * 10
+        gold = ["command.timer"] * 50 + ["none"] * 50 + [("command.alarm", "command.timer")] * 10
+        fitted, _, _ = choose(probs, gold, ACTIONS)
+        threshold, margin, utility = choose(probs, gold, ACTIONS, (0.3,))
+        self.assertNotEqual(0.3, fitted)
+        self.assertEqual(0.3, threshold)
+        self.assertGreater(margin, 0.04)
+        self.assertLess(utility, choose(probs, gold, ACTIONS)[2])
+
 
 if __name__ == "__main__":
     unittest.main()
