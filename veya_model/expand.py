@@ -233,8 +233,8 @@ class _Walker:
             if len(inner) == 1 and inner[0][0] in (sre.IN, sre.ANY):
                 return self.run(inner[0], low, top)
             return "".join(self.walk(inner) for _ in range(rng.randint(low, top)))
-        if op is sre.ASSERT_NOT and not av[1]:
-            raise _Impossible  # (?!) never matches
+        if op is sre.FAILURE or (op is sre.ASSERT_NOT and not av[1]):
+            raise _Impossible  # (?!) never matches; Python 3.13 parses it as FAILURE
         if op in (sre.ASSERT, sre.ASSERT_NOT):
             return ""
         raise javaregex.UnsupportedRegex(f"Cannot generate from {op}")
